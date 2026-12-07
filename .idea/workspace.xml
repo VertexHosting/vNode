@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="ALL" />
+  </component>
+  <component name="CargoProjects">
+    <cargoProject FILE="$PROJECT_DIR$/Cargo.toml">
+      <package file="$PROJECT_DIR$/crates/vnode">
+        <feature name="default" enabled="true" />
+      </package>
+      <package file="$PROJECT_DIR$/crates/vnode-incus">
+        <feature name="default" enabled="true" />
+      </package>
+    </cargoProject>
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="d4173dcb-b9cf-49f0-b478-0f005b70cab3" name="Changes" comment="initial commit" />
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="ExecutionTargetManager" SELECTED_TARGET="RsBuildProfile:dev" />
+  <component name="Git.Settings">
+    <option name="PREVIOUS_COMMIT_AUTHORS">
+      <list>
+        <option value="Mizuki &lt;adrian@adr-ian.dev&gt;" />
+        <option value="Mizuki" />
+      </list>
+    </option>
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="MacroExpansionManager">
+    <option name="directoryName" value="yR6djTOH" />
+  </component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="1.0106936943234013" />
+      <entry key="MS500" value="1.6002506072476388" />
+      <entry key="S2" value="2.4638509721355666" />
+      <entry key="S5" value="2.7685839305768467" />
+      <entry key="S10" value="2.948176669389795" />
+      <entry key="S30" value="3.519520762887821" />
+      <entry key="S60" value="4.470603304791528" />
+      <entry key="M2" value="6.428626833718475" />
+      <entry key="M5" value="20.39670215797789" />
+      <entry key="M10" value="61.62122014533639" />
+      <entry key="M15" value="103.30302582923687" />
+      <entry key="M30" value="189.35685072405008" />
+      <entry key="H1" value="265.49495832873544" />
+      <entry key="H2" value="317.13380794640796" />
+      <entry key="H4" value="347.35551580451323" />
+      <entry key="D1" value="375.1374559576447" />
+      <entry key="W1" value="380.1560040798103" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="0.0" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="2.0479529154394066E-121" />
+      <entry key="S5" value="8.03102444565725E-49" />
+      <entry key="S10" value="1.316435972579407E-24" />
+      <entry key="S30" value="2.1296000805681088E-8" />
+      <entry key="S60" value="2.876031682976353E-4" />
+      <entry key="M2" value="0.041745657643419296" />
+      <entry key="M5" value="1.0951216561166286" />
+      <entry key="M10" value="4.103300138990629" />
+      <entry key="M15" value="6.8714611037045135" />
+      <entry key="M30" value="12.16830119764328" />
+      <entry key="H1" value="16.586558067852366" />
+      <entry key="H2" value="19.489332631895028" />
+      <entry key="H4" value="21.160451302859016" />
+      <entry key="D1" value="22.680935399503106" />
+      <entry key="W1" value="22.954103174305942" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="0.028359195312418033" />
+      <entry key="MS500" value="0.9624231539028072" />
+      <entry key="S2" value="2.22139578484522" />
+      <entry key="S5" value="2.6611630626445737" />
+      <entry key="S10" value="2.8903532495145807" />
+      <entry key="S30" value="3.4948006098545354" />
+      <entry key="S60" value="4.454748435467212" />
+      <entry key="M2" value="6.457138728348591" />
+      <entry key="M5" value="21.463057105461132" />
+      <entry key="M10" value="65.67670941303935" />
+      <entry key="M15" value="110.12108410307405" />
+      <entry key="M30" value="201.47698992862522" />
+      <entry key="H1" value="282.04819023109957" />
+      <entry key="H2" value="336.6033862643233" />
+      <entry key="H4" value="368.50519189529894" />
+      <entry key="D1" value="397.81645851282826" />
+      <entry key="W1" value="403.10982760710783" />
+    </decayedShown>
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 8,
+  &quot;fromUser&quot;: false
+}</component>
+  <component name="ProjectId" id="3NAIRaxEqTnNTRsrWyyYLtmA5Gf" />
+  <component name="ProjectLevelVcsManager">
+    <ConfirmationsSetting value="2" id="Add" />
+  </component>
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "ASKED_SHARE_PROJECT_CONFIGURATION_FILES": "true",
+    "Cargo.Run.executor": "Run",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.rust.reset.selective.auto.import": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "SHARE_PROJECT_CONFIGURATION_FILES": "true",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "org.rust.cargo.project.model.PROJECT_DISCOVERY": "true",
+    "org.rust.cargo.project.model.impl.CargoExternalSystemProjectAware.subscribe.first.balloon": ""
+  }
+}]]></component>
+  <component name="RsExternalLinterProjectSettings">
+    <option name="tool" value="Clippy" />
+  </component>
+  <component name="RunManager">
+    <configuration name="Run" type="CargoCommandRunConfiguration" factoryName="Cargo Command" nameIsGenerated="true">
+      <option name="buildProfileId" value="dev" />
+      <option name="command" value="run" />
+      <option name="workingDirectory" value="file://$PROJECT_DIR$" />
+      <envs>
+        <env name="RUST_LOG" value="debug" />
+      </envs>
+      <option name="emulateTerminal" value="true" />
+      <option name="channel" value="DEFAULT" />
+      <option name="requiredFeatures" value="true" />
+      <option name="allFeatures" value="false" />
+      <option name="withSudo" value="false" />
+      <option name="buildTarget" value="REMOTE" />
+      <option name="backtrace" value="SHORT" />
+      <option name="isRedirectInput" value="false" />
+      <option name="redirectInputPath" value="" />
+      <method v="2">
+        <option name="CARGO.BUILD_TASK_PROVIDER" enabled="true" />
+      </method>
+    </configuration>
+  </component>
+  <component name="RustProjectSettings">
+    <option name="toolchainHomeDirectory" value="$USER_HOME$/.cargo/bin" />
+  </component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="d4173dcb-b9cf-49f0-b478-0f005b70cab3" name="Changes" comment="" />
+      <created>1796683518660</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1796683518660</updated>
+    </task>
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+  <component name="Vcs.Log.Tabs.Properties">
+    <option name="TAB_STATES">
+      <map>
+        <entry key="MAIN">
+          <value>
+            <State />
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="initial commit" />
+    <option name="LAST_COMMIT_MESSAGE" value="initial commit" />
+  </component>
+  <component name="XSLT-Support.FileAssociations.UIState">
+    <expand />
+    <select />
+  </component>
+</project>

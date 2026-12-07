@@ -1,0 +1,8 @@
+[package]
+name = "vnode-incus"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+reqwest = { version = "0.13.5" }
+tracing = "0.1.44"

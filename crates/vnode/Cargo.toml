@@ -8,3 +8,9 @@ vnode-incus = { path = "../vnode-incus" }
 tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.17"
 tracing-subscriber = "0.3.23"
+rand = "0.10.4"
+indicatif = "0"
+tracing-indicatif = "0.3.14"
+vnode-core = { path = "../vnode-core" }
+vnode-api = { path = "../vnode-api" }
+vnode-db = { path = "../vnode-db" }

@@ -1,4 +1,11 @@
-use std::time::Duration;
+mod create_instance;
+pub mod types;
+
+pub use create_instance::{
+    CreateInstanceInput,
+    CreateInstanceOutput,
+    CreateInstanceError
+};
 
 pub const BASE_URL: &str = "http://incus/1.0";
 
@@ -12,7 +19,6 @@ impl IncusClient {
             IncusClient {
                 client: reqwest::Client::builder()
                     .unix_socket(socket)
-                    .timeout(Duration::from_secs(5))
                     .build()?
             }
         )

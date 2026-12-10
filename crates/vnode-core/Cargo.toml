@@ -1,0 +1,13 @@
+[package]
+name = "vnode-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+dotenvy = "0.15.7"
+envy = "0.4.2"
+tracing = "0.1.44"
+vnode-db = { path = "../vnode-db" }
+vnode-incus = { path = "../vnode-incus" }

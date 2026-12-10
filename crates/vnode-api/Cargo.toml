@@ -1,0 +1,12 @@
+[package]
+name = "vnode-api"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+axum = { version = "0", features = ["tokio", "macros"] }
+tracing = "0.1.44"
+vnode-core = { path = "../vnode-core" }
+tokio = { version = "1", features = ["full"] }
+serde_json = "1.0.157"
+serde = { version = "1.0.229", features = ["derive"] }

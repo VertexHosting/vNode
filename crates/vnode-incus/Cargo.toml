@@ -4,5 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-reqwest = { version = "0.13.5" }
+reqwest = { version = "0.13.5", features = ["json"] }
 tracing = "0.1.44"
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"

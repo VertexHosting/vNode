@@ -5,6 +5,9 @@
       <sourceFolder url="file://$MODULE_DIR$/crates/vnode-incus/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/vnode/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vnode-api/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vnode-core/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/vnode-db/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
     </content>
     <orderEntry type="inheritedJdk" />

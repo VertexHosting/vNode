@@ -1,26 +1,27 @@
 use std::sync::Arc;
-use vnode_db::repository::Repository;
-use vnode_incus::IncusClient;
 use crate::env::Env;
 
 pub mod env;
+pub mod doctor;
+mod host_checks;
+pub mod services;
+mod types;
+
+pub use services::Services;
 
 pub struct AppState {
     pub env: Arc<Env>,
-    pub incus: IncusClient,
-    pub db: Repository,
+    pub services: Services,
 }
 
 impl AppState {
     pub fn new(
         env: Arc<Env>,
-        incus: IncusClient,
-        db: Repository,
+        services: Services,
     ) -> Self {
         Self {
             env,
-            incus,
-            db,
+            services,
         }
     }
 }

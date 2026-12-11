@@ -1,11 +1,12 @@
 pub mod repository;
-mod repositories;
+pub mod repositories;
 mod drivers;
 pub mod types;
-mod error;
+pub mod error;
 
 pub use types::*;
-use crate::error::DbError;
+pub use error::DbError;
+
 use crate::repository::Repository;
 
 pub async fn connect(
@@ -14,5 +15,12 @@ pub async fn connect(
 ) -> Result<Repository, DbError> {
     match driver {
         DatabaseDriver::Turso => drivers::turso::connect(dsn).await,
+    }
+}
+
+/// Checks an existing database without running migrations and reports whether it knows this pool.
+pub async fn inspect_storage_pool(driver: DatabaseDriver, dsn: &str, name: &str) -> Result<bool, DbError> {
+    match driver {
+        DatabaseDriver::Turso => drivers::turso::inspect_storage_pool(dsn, name).await,
     }
 }

@@ -23,6 +23,18 @@ pub struct CreateInstanceInput {
 
     #[serde(rename = "start")]
     pub start_after_creation: bool,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config: Option<HashMap<String, String>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub devices: Option<HashMap<String, HashMap<String, String>>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profiles: Option<Vec<String>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ephemeral: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -60,6 +72,7 @@ impl IncusClient {
 
         let res = self.client
             .post(format!("{BASE_URL}/instances"))
+            .timeout(std::time::Duration::from_secs(15))
             .json(i)
             .send()
             .await?;

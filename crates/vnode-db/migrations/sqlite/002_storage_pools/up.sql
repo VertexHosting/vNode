@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS _storage_pools (
+    name TEXT NOT NULL PRIMARY KEY
+);

@@ -4,9 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-axum = { version = "0", features = ["tokio", "macros"] }
+axum = { version = "0", features = ["tokio", "macros", "ws"] }
 tracing = "0.1.44"
 vnode-core = { path = "../vnode-core" }
 tokio = { version = "1", features = ["full"] }
 serde_json = "1.0.157"
 serde = { version = "1.0.229", features = ["derive"] }
+subtle = "2.6.1"

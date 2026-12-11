@@ -10,4 +10,7 @@ pub enum DbError {
 
     #[error("Resource already exists")]
     Conflict,
+    
+    #[error("Migrations failed")]
+    MigrationError(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

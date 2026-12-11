@@ -1,16 +1,64 @@
+use std::{
+    fs,
+    io::{self, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+};
+
 use serde::Deserialize;
 use thiserror::Error;
+use vnode_db::DatabaseDriver;
 
 #[derive(Deserialize)]
 pub struct Env {
     #[serde(default = "default_api_host")]
     pub api_host: String,
 
+    pub api_token: Option<String>,
+
     #[serde(default = "default_incus_socket_path")]
     pub incus_socket_path: String,
 
+    #[serde(default = "default_incus_storage_pool")]
+    pub incus_storage_pool: String,
+    pub incus_storage_driver: Option<IncusStorageDriver>,
+    pub incus_storage_source: Option<String>,
+    pub incus_storage_dir_quota_size_gib: Option<u64>,
+    pub incus_storage_lvm_thin: Option<bool>,
+
+    #[serde(default = "default_db_dsn")]
     pub db_dsn: String,
-    pub db_driver: vnode_db::DatabaseDriver,
+
+    #[serde(default = "default_db_driver")]
+    pub db_driver: DatabaseDriver,
+
+    #[serde(default = "doctor_enabled")]
+    pub vnode_doctor: bool,
+}
+
+fn doctor_enabled() -> bool {
+    true
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum IncusStorageDriver {
+    Dir,
+    Lvm,
+    Zfs,
+}
+
+impl IncusStorageDriver {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dir => "dir",
+            Self::Lvm => "lvm",
+            Self::Zfs => "zfs",
+        }
+    }
+}
+
+fn default_incus_storage_pool() -> String {
+    "default".into()
 }
 
 #[derive(Debug, Error)]
@@ -19,7 +67,10 @@ pub enum EnvLoadError {
     Dotenv(#[from] dotenvy::Error),
 
     #[error("Invalid environment configuration: {0}")]
-    Parse(#[from] envy::Error)
+    Parse(#[from] envy::Error),
+
+    #[error("Failed to store API_TOKEN: {0}")]
+    TokenGeneration(#[from] std::io::Error),
 }
 
 impl Env {
@@ -29,10 +80,29 @@ impl Env {
             Err(dotenvy::Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
                 tracing::info!("No .env file found, continuing.")
             }
-            Err(err) => return Err(err.into())
+            Err(err) => return Err(err.into()),
         }
 
         Ok(envy::from_env()?)
+    }
+
+    pub fn save_generated_api_token(&mut self, token: String) -> io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(".env")?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::other(
+                ".env must be a regular file to save the generated API token",
+            ));
+        }
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        writeln!(file, "\nAPI_TOKEN={token}")?;
+        file.sync_all()?;
+        self.api_token = Some(token);
+        Ok(())
     }
 }
 
@@ -44,6 +114,14 @@ fn default_api_host() -> String {
 
 fn default_incus_socket_path() -> String {
     let path = "/var/lib/incus/unix.socket";
-    tracing::info!("Using default INCUS_SOCKET_PATH: {path})");
+    tracing::info!("Using default INCUS_SOCKET_PATH: {path}");
     path.to_owned()
+}
+
+fn default_db_dsn() -> String {
+    "db/vnode.db".to_owned()
+}
+
+fn default_db_driver() -> DatabaseDriver {
+    DatabaseDriver::Turso
 }

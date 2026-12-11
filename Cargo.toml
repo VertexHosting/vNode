@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/*"]
-default-members = [ "crates/vnode" ]
+default-members = ["crates/vnode", "crates/vnode-agent"]
 resolver = "3"
 
 [workspace.package]

@@ -3,12 +3,18 @@ use std::sync::Arc;
 use vnode_db::repository::Repository;
 use vnode_incus::IncusClient;
 
+pub mod files;
 pub mod instances;
+pub mod networking;
 mod quota_mount;
+pub mod stats;
 pub(crate) mod storage;
 
 pub struct Services {
+    pub files: files::FileService,
+    pub stats: stats::StatsService,
     pub instances: Arc<InstanceService>,
+    pub networking: Arc<networking::NetworkService>,
 }
 
 impl Services {
@@ -19,12 +25,18 @@ impl Services {
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         storage::prepare_pool(&incus, &db, env).await?;
         db.installations.interrupt_running().await?;
+        let networking = Arc::new(networking::NetworkService::new(incus.clone(), db.clone()));
+        let instances = Arc::new(InstanceService::new(
+            incus.clone(),
+            db.clone(),
+            env.incus_storage_pool.clone(),
+            networking.clone(),
+        ));
         Ok(Self {
-            instances: Arc::new(InstanceService::new(
-                incus,
-                db,
-                env.incus_storage_pool.clone(),
-            )),
+            files: files::FileService::new(instances.clone(), env)?,
+            stats: stats::StatsService::new(incus, db, env),
+            networking,
+            instances,
         })
     }
 }

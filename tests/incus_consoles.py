@@ -154,9 +154,9 @@ def test(binary, scenario=None):
                 process.terminate()
                 process.wait(timeout=10)
 
-        def instance(provisioning=None):
+        def instance(provisioning=None, networking=None, kind="container", config=None, disk_size=None):
             request = {
-                'name': 'console smoke test', 'type': 'container', 'start': False,
+                'name': 'console smoke test', 'type': kind, 'start': False,
                 'devices': {'eth0': {'type': 'none'}},
                 'source': {'type': 'image', 'alias': os.environ.get('VNODE_TEST_IMAGE', 'debian/13'),
                            'server': 'https://images.linuxcontainers.org', 'protocol': 'simplestreams',
@@ -164,6 +164,12 @@ def test(binary, scenario=None):
             }
             if provisioning is not None:
                 request['provisioning'] = provisioning
+            if networking is not None:
+                request['networking'] = networking
+            if disk_size is not None:
+                request['devices']['root'] = {'type': 'disk', 'path': '/', 'size': disk_size}
+            if config is not None:
+                request['config'] = config
             managed = api('POST', '/v1/instances', request, expected=202)
             identifier = managed['id']
             guest = f'vnode-{identifier}'
@@ -271,7 +277,7 @@ def test(binary, scenario=None):
             stop()
             for name in reversed(instances):
                 result = incus('delete', '--force', f'local:{name}', check=False)
-                if result.returncode:
+                if result.returncode and "Instance not found" not in result.stderr:
                     print(result.stderr, file=sys.stderr)
             if incus('query', f'local:/1.0/storage-pools/{pool}', check=False).returncode == 0:
                 result = incus('storage', 'delete', f'local:{pool}', check=False)

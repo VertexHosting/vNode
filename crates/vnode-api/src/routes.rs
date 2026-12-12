@@ -18,7 +18,14 @@ async fn ping() -> impl IntoResponse {
 pub fn routes(state: Arc<AppState>) -> Router {
     Router::new()
         // Main v1 routes
-        .nest("/v1", Router::new().nest("/instances", instance_routes()))
+        .nest(
+            "/v1",
+            Router::new()
+                .nest("/instances", instance_routes())
+                .merge(crate::http::files::routes())
+                .merge(crate::http::stats::routes())
+                .merge(crate::http::networking::routes()),
+        )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             middleware::auth::auth,

@@ -195,10 +195,15 @@ impl InstanceService {
             .map_err(|_| "Could not look up the Incus instance")?
             .ok_or("Incus instance not found")?;
         if details.status == "Stopped" {
+            let _guard = self.networking.guard().await;
+            self.networking
+                .check_start(id)
+                .await
+                .map_err(|error| error.to_string())?;
             self.incus
                 .change_instance_power(&name, InstancePowerAction::Start)
                 .await
-                .map_err(|_| "Could not start the Incus instance")?;
+                .map_err(|error| format!("Could not start the Incus instance: {error}"))?;
         } else if details.status != "Running" {
             return Err("The Incus instance is neither stopped nor running".into());
         }
@@ -246,6 +251,12 @@ impl InstanceService {
                 .map_err(|_| "Could not stop the managed application")?;
         }
 
+        let network_environment = self
+            .networking
+            .environment(id)
+            .await
+            .map_err(|_| "Could not read the applied networking allocations")?;
+
         if let Some(config) = &instructions.installation {
             self.install_stage(id, job, "transferring_assets").await?;
             let dir = format!("/run/vnode-install-{}", job.attempt);
@@ -254,7 +265,9 @@ impl InstanceService {
                 r#"test -x /usr/bin/timeout && test -x /usr/bin/base64 && /usr/bin/flock -n /run/lock/vnode-installation.lock /bin/true && mkdir -m 0700 -- "$1""#,
                 "vnode-install", &dir,
             ]).await?;
-            let result = self.install_script(id, job, &name, &dir, config).await;
+            let result = self
+                .install_script(id, job, &name, &dir, config, &network_environment)
+                .await;
             let _ = self
                 .install_command(&name, &["/bin/rm", "-rf", "--", &dir])
                 .await;
@@ -280,6 +293,9 @@ impl InstanceService {
             .map_err(|_| "Could not save the managed application")?;
             if application.start_automatically {
                 self.install_stage(id, job, "starting_application").await?;
+                let mut config = config;
+                config.environment.extend(network_environment);
+                config.validate().map_err(|error| error.to_owned())?;
                 let status = self
                     .agent_rpc(
                         &name,
@@ -324,6 +340,7 @@ impl InstanceService {
         name: &str,
         dir: &str,
         config: &ResolvedInstallation,
+        network_environment: &std::collections::BTreeMap<String, String>,
     ) -> Result<(), String> {
         let assets = config
             .decode_assets()
@@ -367,7 +384,7 @@ impl InstanceService {
             &asset_root,
         ]);
         let mut input = String::new();
-        for (key, value) in &config.environment {
+        for (key, value) in config.environment.iter().chain(network_environment) {
             input.push_str(key);
             input.push(' ');
             STANDARD.encode_string(value, &mut input);

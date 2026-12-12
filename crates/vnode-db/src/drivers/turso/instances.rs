@@ -21,27 +21,51 @@ impl TursoInstanceRepository {
 
 #[async_trait::async_trait]
 impl InstanceRepository for TursoInstanceRepository {
+    async fn inventory(&self) -> Result<Vec<(String, String)>, DbError> {
+        let db = self.db.lock().await;
+        let mut rows = db
+            .query("SELECT id, incus_name FROM instances", ())
+            .await
+            .map_err(query_error)?;
+        let mut inventory = Vec::new();
+        while let Some(row) = rows.next().await.map_err(query_error)? {
+            inventory.push((
+                row.get(0).map_err(query_error)?,
+                row.get(1).map_err(query_error)?,
+            ));
+        }
+        Ok(inventory)
+    }
+
     async fn create(&self, input: CreateInput) -> Result<(), DbError> {
         let mut db = self.db.lock().await;
         const CREATE: &str = "INSERT INTO instances (id, name, incus_name) VALUES (?1, ?2, ?3)";
         let instance = turso::params![input.id.as_str(), input.name, input.incus_name];
-        let Some((attempt, config)) = input.installation else {
+        if input.installation.is_none() && input.networking.is_none() {
             db.execute(CREATE, instance).await.map_err(query_error)?;
             return Ok(());
-        };
+        }
         let tx = db.transaction().await.map_err(query_error)?;
         tx.execute(CREATE, instance).await.map_err(query_error)?;
-        tx.execute(
-            "INSERT INTO installations (instance_id, attempt, blueprint_identifier, blueprint_version, state, stage)
-             VALUES (?1, ?2, ?3, ?4, 'queued', 'waiting_for_instance')",
-            turso::params![input.id.as_str(), attempt, config.identifier, config.version],
-        ).await.map_err(query_error)?;
-        tx.execute(
-            "INSERT INTO installation_payloads (instance_id, instructions) VALUES (?1, ?2)",
-            turso::params![input.id, config.instructions],
-        )
-        .await
-        .map_err(query_error)?;
+        if let Some((attempt, config)) = input.installation {
+            tx.execute(
+                "INSERT INTO installations (instance_id, attempt, blueprint_identifier, blueprint_version, state, stage)
+                 VALUES (?1, ?2, ?3, ?4, 'queued', 'waiting_for_instance')",
+                turso::params![input.id.as_str(), attempt, config.identifier, config.version],
+            ).await.map_err(query_error)?;
+            tx.execute(
+                "INSERT INTO installation_payloads (instance_id, instructions) VALUES (?1, ?2)",
+                turso::params![input.id.as_str(), config.instructions],
+            )
+            .await
+            .map_err(query_error)?;
+        }
+        if let Some(plan) = input.networking {
+            tx.execute(
+                "INSERT INTO network_entries (id, kind, instance_id, state, data) VALUES (?1, 'plan', ?2, 'pending', ?3)",
+                turso::params![format!("plan:{}", input.id), input.id, plan],
+            ).await.map_err(query_error)?;
+        }
         tx.commit().await.map_err(query_error)?;
         Ok(())
     }

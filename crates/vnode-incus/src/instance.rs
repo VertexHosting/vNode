@@ -142,7 +142,7 @@ impl IncusClient {
         &self,
         name: &str,
         path: &str,
-        contents: Vec<u8>,
+        contents: impl Into<reqwest::Body>,
     ) -> Result<(), InstanceRequestError> {
         let mut url = endpoint("instances", name);
         url.path_segments_mut()
@@ -161,6 +161,19 @@ impl IncusClient {
             .send()
             .await?;
         check_response(response).await?;
+        Ok(())
+    }
+
+    pub async fn remove_instance_file(&self, name: &str, path: &str) -> Result<(), reqwest::Error> {
+        let mut url = endpoint("instances", name);
+        url.path_segments_mut().unwrap().push("files");
+        url.query_pairs_mut().append_pair("path", path);
+        self.client
+            .delete(url)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await?
+            .error_for_status()?;
         Ok(())
     }
 

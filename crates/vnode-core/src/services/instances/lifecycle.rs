@@ -38,6 +38,8 @@ pub enum InstanceActionError {
     Database(#[from] DbError),
     #[error("Incus error: {0}")]
     Incus(#[from] InstanceRequestError),
+    #[error(transparent)]
+    Network(#[from] crate::services::networking::NetworkError),
 }
 
 impl InstanceService {
@@ -63,6 +65,7 @@ impl InstanceService {
         action: InstancePowerAction,
     ) -> Result<(), InstanceActionError> {
         let _guard = self.idle_installation(id).await?;
+        let _network = self.networking.guard().await;
         let name = self.action_target(id).await?;
         let details = self
             .incus
@@ -72,6 +75,9 @@ impl InstanceService {
         if details.status == action.target_status() {
             return Ok(());
         }
+        if matches!(action, InstancePowerAction::Start) {
+            self.networking.check_start(id).await?;
+        }
         match self.incus.change_instance_power(&name, action).await {
             Err(error) if error.is_not_found() => Err(InstanceActionError::NotFound),
             result => Ok(result?),
@@ -80,6 +86,7 @@ impl InstanceService {
 
     pub async fn delete(&self, id: &str) -> Result<(), InstanceActionError> {
         let _guard = self.idle_installation(id).await?;
+        let _network = self.networking.guard().await;
         let name = self.action_target(id).await?;
         if let Some(details) = self.incus.instance_details(&name).await? {
             if matches!(details.status.as_str(), "Running" | "Frozen") {

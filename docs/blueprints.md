@@ -23,7 +23,7 @@ Only Blueprint.toml is mandatory. Files referenced by the manifest must exist un
 | installation | script under Scripts/, shell (default /bin/sh), timeout in seconds (default 600, range 1–3600), assets (referenced files) and optional environment. |
 | application | name, executable, arguments, absolute guest working_directory, environment, stop_command and start_automatically (default false). |
 | variables.NAME | name, description, type (string, integer or boolean), default, editable (default true), choices and optional integer min and max. Variables with no default require a value. Noneditable variables require a default. |
-| network.ports | Named TCP or UDP port declarations. These describe what an app listens on. The panel selects the network or proxy configuration. |
+| network.ports | Named TCP or UDP port declarations. These describe what an app listens on. The panel selects vNode networks and pools and sends them in the [instance networking request](networking.md). |
 
 The library accepts metadata-only packages. Resolving a package for provisioning requires an installation, an application, or both. An installation script runs only when vNode executes the resolved result inside its guest. Import, validation, inspection and extraction never run it.
 

@@ -25,6 +25,7 @@ async fn persists_assets_and_recovers_an_interrupted_installation() {
             incus_name: "vnode-instance".into(),
             name: None,
             installation: Some(("attempt-one".into(), config)),
+            networking: None,
         })
         .await
         .unwrap();

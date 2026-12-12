@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "vnode-file-worker"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rustix = { version = "1", features = ["fs"] }
+serde_json = "1"
+tar = { version = "0.4.46", default-features = false }
+flate2 = "1"
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

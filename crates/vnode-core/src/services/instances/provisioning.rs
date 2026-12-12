@@ -12,7 +12,12 @@ impl InstanceService {
         &self,
         id: &str,
     ) -> Result<Option<ProvisioningStatus>, DbError> {
-        Ok(self.db.instances.get(id).await?.map(|instance| instance.status))
+        Ok(self
+            .db
+            .instances
+            .get(id)
+            .await?
+            .map(|instance| instance.status))
     }
 
     pub async fn track_provisioning(&self) {
@@ -61,7 +66,7 @@ impl InstanceService {
             }
         };
 
-        let status = match operation {
+        let mut status = match operation {
             Some(operation) => match operation.status_code {
                 200 => ProvisioningStatus::Ready,
                 400.. => {
@@ -76,6 +81,25 @@ impl InstanceService {
                 false => ProvisioningStatus::Failed,
             },
         };
+        if matches!(status, ProvisioningStatus::Ready)
+            && let Err(error) = self
+                .networking
+                .apply_creation(&instance.id, &instance.incus_name)
+                .await
+        {
+            if matches!(
+                error,
+                crate::services::networking::NetworkError::Database(_)
+                    | crate::services::networking::NetworkError::Incus(
+                        vnode_incus::InstanceRequestError::Request(_)
+                            | vnode_incus::InstanceRequestError::MissingOperation
+                    )
+            ) {
+                return Err(error.into());
+            }
+            tracing::warn!(instance_id = %instance.id, %error, "Instance networking failed");
+            status = ProvisioningStatus::Failed;
+        }
         self.db
             .instances
             .finish_provisioning(&instance.id, status)

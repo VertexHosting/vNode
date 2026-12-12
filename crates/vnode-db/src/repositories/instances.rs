@@ -5,6 +5,7 @@ pub struct CreateInput {
     pub incus_name: String,
     pub name: Option<String>,
     pub installation: Option<(String, InstallConfig)>,
+    pub networking: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -38,6 +39,7 @@ pub struct InstanceRecord {
 
 #[async_trait::async_trait]
 pub trait InstanceRepository: Send + Sync {
+    async fn inventory(&self) -> Result<Vec<(String, String)>, DbError>;
     async fn create(&self, i: CreateInput) -> Result<(), DbError>;
     async fn get(&self, id: &str) -> Result<Option<InstanceRecord>, DbError>;
     async fn delete(&self, id: &str) -> Result<(), DbError>;

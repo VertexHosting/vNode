@@ -18,6 +18,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
         4,
         include_str!("../../../migrations/sqlite/004_installations/up.sql"),
     ),
+    (
+        5,
+        include_str!("../../../migrations/sqlite/005_networking/up.sql"),
+    ),
 ];
 
 pub struct TursoMigrationRepository {

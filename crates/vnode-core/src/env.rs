@@ -10,6 +10,16 @@ use vnode_db::DatabaseDriver;
 
 #[derive(Deserialize)]
 pub struct Env {
+    pub vnode_files_root: Option<String>,
+    #[serde(default)]
+    pub vnode_files_require_app: bool,
+    pub vnode_files_upload_bytes: Option<std::num::NonZeroU64>,
+    pub vnode_files_timeout_seconds: Option<std::num::NonZeroU32>,
+    pub vnode_files_operation_bytes: Option<std::num::NonZeroU64>,
+
+    #[serde(default = "stats_interval")]
+    pub vnode_stats_interval_seconds: std::num::NonZeroU32,
+
     #[serde(default = "default_api_host")]
     pub api_host: String,
 
@@ -33,6 +43,10 @@ pub struct Env {
 
     #[serde(default = "doctor_enabled")]
     pub vnode_doctor: bool,
+}
+
+fn stats_interval() -> std::num::NonZeroU32 {
+    std::num::NonZeroU32::new(5).unwrap()
 }
 
 fn doctor_enabled() -> bool {

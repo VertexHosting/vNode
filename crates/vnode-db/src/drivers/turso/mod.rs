@@ -8,6 +8,7 @@ mod applications;
 mod installations;
 pub mod instances;
 pub mod migrations;
+mod networking;
 mod storage;
 
 /// Opens or creates a local Turso database and initializes its repositories.
@@ -46,7 +47,10 @@ pub async fn connect(dsn: &str) -> Result<Repository, DbError> {
     let instance_conn = std::sync::Arc::new(tokio::sync::Mutex::new(conn.clone()));
     Ok(Repository {
         instances: Box::new(TursoInstanceRepository::new(instance_conn.clone())),
-        installations: Box::new(installations::TursoInstallationRepository(instance_conn)),
+        installations: Box::new(installations::TursoInstallationRepository(
+            instance_conn.clone(),
+        )),
+        networking: Box::new(networking::TursoNetworkRepository(instance_conn)),
         migrations: Box::new(TursoMigrationRepository::new(conn.clone())),
         storage: Box::new(storage::TursoStorageRepository(conn)),
         applications: Box::new(applications::TursoApplicationRepository(

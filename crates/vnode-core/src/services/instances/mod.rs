@@ -27,17 +27,24 @@ pub struct InstanceService {
     pub incus: IncusClient,
     pub db: Arc<Repository>,
     storage_pool: String,
+    networking: Arc<super::networking::NetworkService>,
     agent_changes: Mutex<HashSet<String>>,
     installation_changes: Mutex<HashSet<String>>,
     application_changes: Mutex<HashSet<String>>,
 }
 
 impl InstanceService {
-    pub fn new(incus: IncusClient, db: Arc<Repository>, storage_pool: String) -> Self {
+    pub fn new(
+        incus: IncusClient,
+        db: Arc<Repository>,
+        storage_pool: String,
+        networking: Arc<super::networking::NetworkService>,
+    ) -> Self {
         Self {
             incus,
             db,
             storage_pool,
+            networking,
             agent_changes: Mutex::default(),
             installation_changes: Mutex::default(),
             application_changes: Mutex::default(),

@@ -143,11 +143,18 @@ impl InstanceService {
     ) -> Result<ApplicationStatus, ManagedError> {
         let _installation = self.idle_installation(instance).await?;
         let _guard = ChangeGuard::acquire(&self.application_changes, id)?;
-        let app = self.load_application(instance, id).await?;
+        let mut app = self.load_application(instance, id).await?;
         let name = self.running_target(instance).await?;
         if matches!(action, ManagedAction::Start | ManagedAction::Restart) {
             let _guard = ChangeGuard::acquire(&self.agent_changes, instance)?;
             self.ensure_agent(&name).await?;
+            let network = self
+                .networking
+                .environment(instance)
+                .await
+                .map_err(|error| ManagedError::Local(Box::new(error)))?;
+            app.config.environment.extend(network);
+            app.config.validate().map_err(ManagedError::Invalid)?;
         } else if self.probe_agent(&name).await?.state != "healthy" {
             return Err(ManagedError::AgentUnavailable);
         }
@@ -234,7 +241,7 @@ impl InstanceService {
         Ok((status, session))
     }
 
-    async fn load_application(
+    pub(crate) async fn load_application(
         &self,
         instance: &str,
         id: &str,

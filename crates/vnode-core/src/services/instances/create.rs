@@ -1,7 +1,7 @@
 use crate::services::instances::InstanceService;
 use std::collections::HashMap;
 use thiserror::Error;
-use vnode_db::repositories::instances::{CreateInput, ProvisioningStatus};
+use vnode_db::repositories::instances::CreateInput;
 pub use vnode_incus::types::{Architecture, InstanceSource, InstanceType};
 use vnode_incus::{CreateInstanceError, CreateInstanceInput, ProfileDevices};
 
@@ -19,6 +19,7 @@ pub struct Input {
     pub profiles: Option<Vec<String>>,
     pub ephemeral: Option<bool>,
     pub provisioning: Option<super::Instructions>,
+    pub networking: Option<crate::services::networking::CreateNetworking>,
 }
 
 #[derive(Debug, Error)]
@@ -26,8 +27,8 @@ pub enum Error {
     #[error("Database error: {0}")]
     DatabaseError(#[from] vnode_db::DbError),
 
-    #[error("Incus error: {0}")]
-    IncusError(#[from] CreateInstanceError),
+    #[error("Incus rejected instance creation (HTTP {0})")]
+    Rejected(u16),
 
     #[error("Could not load Incus profile {name:?}: {source}")]
     Profile {
@@ -39,6 +40,8 @@ pub enum Error {
     InvalidRootDisk,
     #[error("{0}")]
     InvalidInstallation(String),
+    #[error("{0}")]
+    InvalidNetworking(String),
 }
 
 impl InstanceService {
@@ -55,8 +58,37 @@ impl InstanceService {
         } else {
             None
         };
+        let controlled = input.networking.is_some();
+        let start = input.provisioning.is_none() && input.start_after_creation;
+        let networking = input
+            .networking
+            .as_ref()
+            .map(|plan| plan.encode(start))
+            .transpose()
+            .map_err(|error| Error::InvalidNetworking(error.to_string()))?;
+        if controlled && input.ephemeral == Some(true) {
+            return Err(Error::InvalidNetworking(
+                "Managed networking requires a persistent instance".into(),
+            ));
+        }
+        let supplied_devices = input.devices.unwrap_or_default();
+        if controlled
+            && (supplied_devices
+                .values()
+                .any(crate::services::networking::managed_type)
+                || input.config.as_ref().is_some_and(|config| {
+                    config.keys().any(|key| {
+                        key.starts_with("raw.")
+                            || key.starts_with("volatile.")
+                            || key == "security.privileged"
+                            || key == "security.nesting"
+                    })
+                }))
+        {
+            return Err(Error::InvalidNetworking("Managed networking requires structured interfaces and unprivileged instance settings".into()));
+        }
         let devices = self
-            .root_disk_devices(input.devices.unwrap_or_default(), input.profiles.as_deref())
+            .root_disk_devices(supplied_devices, input.profiles.as_deref(), controlled)
             .await?;
         // Generate ID
         let id = uuid::Uuid::new_v4().simple().to_string();
@@ -70,6 +102,7 @@ impl InstanceService {
                 incus_name: incus_name.clone(),
                 name: input.name,
                 installation,
+                networking,
             })
             .await?;
 
@@ -82,7 +115,7 @@ impl InstanceService {
                 source: input.source,
                 instance_type: input.instance_type,
                 architecture: input.architecture,
-                start_after_creation: input.provisioning.is_none() && input.start_after_creation,
+                start_after_creation: start && !controlled,
                 config: input.config,
                 devices: Some(devices),
                 profiles: input.profiles,
@@ -104,11 +137,9 @@ impl InstanceService {
             Err(CreateInstanceError::IncusError(response))
                 if (400..500).contains(&response.error_code) =>
             {
-                self.db
-                    .instances
-                    .finish_provisioning(&id, ProvisioningStatus::Failed)
-                    .await?;
-                return Err(CreateInstanceError::IncusError(response).into());
+                // No ID was returned to the caller. Cascade the queued install and network plan.
+                self.db.instances.delete(&id).await?;
+                return Err(Error::Rejected(response.error_code));
             }
             Err(error) => {
                 tracing::warn!(instance_id = %id, %error, "Incus submission outcome is unknown");
@@ -122,6 +153,7 @@ impl InstanceService {
         &self,
         mut devices: ProfileDevices,
         profiles: Option<&[String]>,
+        controlled: bool,
     ) -> Result<ProfileDevices, Error> {
         let mut inherited = ProfileDevices::new();
         let default_profiles = [String::from("default")];
@@ -140,6 +172,16 @@ impl InstanceService {
                 .iter()
                 .map(|(name, device)| (name.clone(), device.clone())),
         );
+        if controlled {
+            for (name, device) in &effective {
+                if crate::services::networking::managed_type(device) {
+                    devices.insert(
+                        name.clone(),
+                        HashMap::from([("type".into(), "none".into())]),
+                    );
+                }
+            }
+        }
         let root_name_in_use = effective.contains_key("root");
         let mut roots = effective.into_iter().filter(|(_, device)| {
             device.get("type").is_some_and(|kind| kind == "disk")

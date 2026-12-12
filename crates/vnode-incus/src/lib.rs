@@ -1,7 +1,9 @@
 mod create_instance;
 mod exec;
 mod instance;
+pub mod network;
 mod operations;
+pub mod stats;
 mod storage;
 pub mod types;
 pub use exec::{ExecError, ExecOutput, ExecSession, InteractiveSession};

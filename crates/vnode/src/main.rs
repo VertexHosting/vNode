@@ -130,6 +130,7 @@ async fn main() {
     let state = Arc::new(vnode_core::AppState::new(env.clone(), services));
 
     tokio::spawn(state.services.instances.clone().track_installations());
+    tokio::spawn(state.services.networking.clone().track());
     let tracker_state = state.clone();
     let _provisioning_tracker = tokio::spawn(async move {
         tracker_state.services.instances.track_provisioning().await;

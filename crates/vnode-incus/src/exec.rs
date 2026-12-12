@@ -106,6 +106,26 @@ impl IncusClient {
         command: &[String],
         input: &[u8],
     ) -> Result<ExecSession, ExecError> {
+        let mut session = self
+            .open_exec_stream(name, command, CONNECT_TIMEOUT)
+            .await?;
+        timeout(CONNECT_TIMEOUT, async {
+            for chunk in input.chunks(32 * 1024) {
+                session.write(Bytes::copy_from_slice(chunk)).await?;
+            }
+            session.finish_input().await
+        })
+        .await
+        .map_err(|_| ExecError::ConnectTimeout)??;
+        Ok(session)
+    }
+
+    pub async fn open_exec_stream(
+        &self,
+        name: &str,
+        command: &[String],
+        connect_timeout: Duration,
+    ) -> Result<ExecSession, ExecError> {
         let ExecOperation { id, metadata } = self
             .submit_exec(
                 name,
@@ -128,20 +148,13 @@ impl IncusClient {
             .as_deref()
             .ok_or(ExecError::MissingStreams)?;
 
-        timeout(CONNECT_TIMEOUT, async {
+        timeout(connect_timeout, async {
             let control = self.exec_socket(&id, &channels.control).await?;
-            let (mut stdin, stdout, stderr) = tokio::try_join!(
+            let (stdin, stdout, stderr) = tokio::try_join!(
                 self.exec_socket(&id, &channels.stdin),
                 self.exec_socket(&id, stdout),
                 self.exec_socket(&id, stderr),
             )?;
-            for chunk in input.chunks(32 * 1024) {
-                stdin
-                    .send(Message::Binary(Bytes::copy_from_slice(chunk)))
-                    .await?;
-            }
-            // Incus reads an empty text frame as end-of-input.
-            stdin.send(Message::Text("".into())).await?;
             Ok(ExecSession {
                 client: self.clone(),
                 id,
@@ -263,6 +276,25 @@ impl InteractiveSession {
 }
 
 impl ExecSession {
+    pub async fn write(&mut self, data: Bytes) -> Result<(), ExecError> {
+        self.stdin
+            .as_mut()
+            .ok_or(ExecError::MissingStreams)?
+            .send(Message::Binary(data))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn finish_input(&mut self) -> Result<(), ExecError> {
+        // Incus reads an empty text frame as end-of-input.
+        self.stdin
+            .as_mut()
+            .ok_or(ExecError::MissingStreams)?
+            .send(Message::Text("".into()))
+            .await?;
+        Ok(())
+    }
+
     pub async fn next_output(&mut self) -> Result<Option<ExecOutput>, ExecError> {
         while self.stdout.is_some() || self.stderr.is_some() {
             tokio::select! {

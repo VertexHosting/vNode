@@ -129,7 +129,7 @@ impl InstanceService {
             .map_err(map_exec_error)
     }
 
-    pub(super) async fn running_target(&self, id: &str) -> Result<String, InstanceActionError> {
+    pub(crate) async fn running_target(&self, id: &str) -> Result<String, InstanceActionError> {
         let name = self.action_target(id).await?;
         let details = self
             .incus

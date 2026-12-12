@@ -58,6 +58,7 @@ pub struct CreateInstanceRequest {
 
     pub ephemeral: Option<bool>,
     pub provisioning: Option<vnode_core::services::instances::Instructions>,
+    pub networking: Option<vnode_core::services::networking::CreateNetworking>,
 }
 
 #[derive(Serialize)]
@@ -97,6 +98,7 @@ pub async fn create_instance(
         profiles: request.profiles,
         ephemeral: request.ephemeral,
         provisioning: request.provisioning,
+        networking: request.networking,
     };
 
     match state.services.instances.create(input).await {
@@ -112,10 +114,23 @@ pub async fn create_instance(
             ),
         )
             .into_response(),
-        Err(CreateError::InvalidInstallation(message)) => ResType::new(
+        Err(
+            CreateError::InvalidInstallation(message) | CreateError::InvalidNetworking(message),
+        ) => ResType::new(
             INVALID_INPUT,
             StatusCode::BAD_REQUEST,
             Some(super::installation::Message { message }),
+        )
+        .into_response(),
+        Err(CreateError::Rejected(409)) => {
+            ResType::empty(crate::res_codes::CONFLICT, StatusCode::CONFLICT).into_response()
+        }
+        Err(CreateError::Rejected(_)) => ResType::new(
+            INVALID_INPUT,
+            StatusCode::BAD_REQUEST,
+            Some(super::installation::Message {
+                message: "Incus rejected the instance configuration".into(),
+            }),
         )
         .into_response(),
         Err(CreateError::InvalidRootDisk) => {

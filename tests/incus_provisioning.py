@@ -24,7 +24,10 @@ def setup(script, application=None, timeout=30):
 
 def scenario(api, instance, start, stop, port, token):
     script = """set -eu
-mkdir -p /srv/provision-smoke
+test "$(id -u)" = 0
+getent group vngame >/dev/null || groupadd --system vngame
+id vnapp >/dev/null 2>&1 || useradd --system --user-group --home-dir /srv/provision-smoke vnapp
+install -d -o vnapp -g vngame -m 0750 /srv/provision-smoke
 test -z "${API_TOKEN+x}"
 test ! -e /tmp/vnode-expanded
 cp Configuration/Message.txt /srv/provision-smoke/asset
@@ -37,7 +40,9 @@ printf '\\ninstallation finished\\n'
 """
     application = {
         'name': 'Provisioning smoke test', 'command': '/bin/sh',
-        'args': ['-c', 'echo app-online; while IFS= read -r line; do '
+        'user': 'vnapp', 'group': 'vngame',
+        'args': ['-c', 'id -u > uid; id -g > gid; id -G > groups; echo "$HOME" > home; '
+                         'grep ^NoNewPrivs /proc/self/status > privileges; echo app-online; while IFS= read -r line; do '
                          'if [ "$line" = quit ]; then printf stopped > stopped; exit 0; fi; '
                          'echo "received:$line"; done'],
         'working_directory': '/srv/provision-smoke',
@@ -87,6 +92,14 @@ printf '\\ninstallation finished\\n'
         viewer.until(b'app-online', console=True)
         viewer.text({'type': 'input', 'data': 'ping\n'})
         viewer.until(b'received:ping', console=True)
+    uid = incus('exec', guest, '--', 'id', '-u', 'vnapp').stdout.strip()
+    gid = incus('exec', guest, '--', 'getent', 'group', 'vngame').stdout.split(':')[2]
+    assert uid != '0' and read_file('uid').strip() == uid
+    assert gid != '0' and read_file('gid').strip() == gid
+    assert read_file('groups').strip() == gid
+    assert read_file('home').strip() == '/srv/provision-smoke'
+    assert read_file('privileges').split()[-1] == '1', read_file('privileges')
+    print('Guest UID, group override, supplementary groups and no-new-privileges verified', flush=True)
     print('Initial install, asset and literal environment transfer, live bounded output, app startup and console passed', flush=True)
 
     incus('exec', f'local:{guest}', '--', '/bin/sh', '-c', 'printf durable > /srv/provision-smoke/customer')
@@ -106,6 +119,18 @@ printf '\\ninstallation finished\\n'
     assert complete(third['attempt'])['blueprint']['version'] == '2.0.0'
     assert read_file('replacement') == 'replacement' and read_file('customer') == 'durable'
     print('Stored instructions survived vNode restart. Both reinstall modes preserved customer data and reused the app ID.', flush=True)
+
+    for account in [{'user': 'root'}, {'user': '0'}, {'group': 'vngame', 'user': None}]:
+        invalid = setup('exit 0', dict(application, **account))
+        api('POST', base + '/reinstall', {'provisioning': invalid}, expected=400)
+
+    for account in [{'user': 'vnmissing'}, {'group': 'vnmissing'}]:
+        bad_app = dict(application, **account)
+        bad_app['args'] = ['-c', 'touch /tmp/incorrect-fallback']
+        api('POST', base + '/reinstall', {'provisioning': setup('exit 0', bad_app)}, expected=202)
+        wait(lambda: status()['state'] == 'failed', 30)
+        incus('exec', guest, '--', 'test', '!', '-e', '/tmp/incorrect-fallback')
+    print('Missing accounts and invalid identities rejected', flush=True)
 
     invalid = setup("exit 0")
     invalid['installation']['assets'][0]['path'] = '../Escape'

@@ -8,7 +8,10 @@ pub const MAX_INPUT: usize = 8192;
 pub const MAX_CONFIG: usize = 32 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApplicationConfig {
+    pub user: Option<String>,
+    pub group: Option<String>,
     pub name: String,
     pub command: String,
     #[serde(default)]
@@ -48,6 +51,8 @@ pub enum StopSignal {
 
 impl ApplicationConfig {
     pub fn validate(&self) -> Result<(), &'static str> {
+        vertex_blueprint::validate_identity(self.user.as_deref(), self.group.as_deref())
+            .map_err(|_| "Use a non-root application user and optional group")?;
         if self.name.trim().is_empty()
             || self.name.len() > 100
             || self.name.chars().any(char::is_control)
@@ -135,6 +140,8 @@ pub enum Request {
 
 #[derive(Serialize, Deserialize)]
 pub struct VersionInfo {
+    #[serde(default)]
+    pub supports_run_as: bool,
     pub version: String,
     pub protocol: u32,
 }

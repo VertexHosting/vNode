@@ -306,7 +306,7 @@ impl InstanceService {
                         },
                     )
                     .await
-                    .map_err(|_| "Could not start the managed application")?;
+                    .map_err(|_| "Could not start the managed application. Check the guest account, group and permissions")?;
                 if !matches!(status.state.as_str(), "starting" | "running") {
                     return Err("The managed application exited during startup".into());
                 }
@@ -518,6 +518,8 @@ pub(super) fn serialize(config: &Instructions) -> Result<InstallConfig, Installa
 fn app_config(application: &ResolvedApplication) -> ApplicationConfig {
     ApplicationConfig {
         name: application.name.clone(),
+        user: application.user.clone(),
+        group: application.group.clone(),
         command: application.command.clone(),
         args: application.args.clone(),
         working_directory: application.working_directory.clone(),

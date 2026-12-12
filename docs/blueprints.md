@@ -4,12 +4,18 @@ A Vertex Blueprint Package is a ZIP archive with a .vbp extension. The panel imp
 
 ## Package tooling
 
-The [blueprint repository](https://github.com/VertexHosting/blueprint) owns the [VBP specification](https://github.com/VertexHosting/blueprint/blob/v0.1.0/docs/specification.md), CLI, package tests and examples. Run from the vNode repository root with the blueprint checkout present.
+The [blueprint repository](https://github.com/VertexHosting/blueprint) owns the [VBP specification](https://github.com/VertexHosting/blueprint/blob/main/docs/specification.md), CLI, package tests and examples. Run from the vNode repository root with the blueprint checkout present.
 
     cargo run --locked --manifest-path blueprint/Cargo.toml --bin vbp -- inspect 'blueprint/examples/Minecraft Paper.vbp'
     cargo run --locked --manifest-path blueprint/Cargo.toml --bin vbp -- resolve 'blueprint/examples/Minecraft Paper.vbp' MEMORY_MIB=2048 > provisioning.json
 
 Read the [Minecraft EULA](https://www.minecraft.net/eula) before explicitly adding ACCEPT_EULA=true. The example defaults to false. The CLI resolves variables without executing installation scripts. Only send packages you trust to the provisioning endpoint.
+
+## Guest accounts
+
+Set `user` and optionally `group` under `[application]`. The example creates the minecraft account during installation and runs Java as minecraft. Only the application drops privileges. Installation scripts remain trusted guest-root code. The resolver preserves the account names in JSON.
+
+Rebuild Studio and the vNode and agent binaries together. Earlier development builds share these version numbers but cannot interpret the new fields. Update existing guest agents via `POST /v1/instances/{id}/agent/update` and resolve the new package again. Reusing an old JSON payload retains its old identity.
 
 ## vNode provisioning API
 
@@ -31,7 +37,7 @@ All routes require the vNode bearer token. POST /v1/instances accepts the existi
       "provisioning": {
         "blueprint": {"identifier": "dev.vertex.example", "version": "1.0.0"},
         "installation": {
-          "script": "mkdir -p /srv/example\ncp Configuration/Message.txt /srv/example/Message.txt\n",
+          "script": "id example >/dev/null 2>&1 || useradd --system --user-group example\ninstall -d -o example -g example /srv/example\ncp Configuration/Message.txt /srv/example/Message.txt\n",
           "shell": "/bin/sh",
           "timeout_seconds": 30,
           "environment": {},
@@ -39,6 +45,8 @@ All routes require the vNode bearer token. POST /v1/instances accepts the existi
         },
         "application": {
           "name": "Example",
+          "user": "example",
+          "group": "example",
           "command": "/usr/bin/sleep",
           "args": ["infinity"],
           "working_directory": "/srv/example",

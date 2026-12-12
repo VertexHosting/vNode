@@ -29,6 +29,8 @@ An application configuration looks like this:
 ```json
 {
   "name": "Game server",
+  "user": "minecraft",
+  "group": "minecraft",
   "command": "/usr/bin/java",
   "args": ["-jar", "server.jar", "nogui"],
   "working_directory": "/srv/game",
@@ -37,7 +39,11 @@ An application configuration looks like this:
 }
 ```
 
-The command and its arguments go directly to the guest process launcher. `shutdown` defaults to a 15-second grace period and SIGTERM. `signal` can be `term` or `int`. When `stdin` is configured, the runner first sends the line to the application, then systemd applies its signal and kill policy if the app stays up. This can take up to two grace periods. `kill` sends SIGKILL to the application's service. Managed commands currently run as root inside their guest. The working directory and application files are managed by the customer.
+The command and its arguments go directly to the guest process launcher. `shutdown` defaults to a 15-second grace period and SIGTERM. `signal` can be `term` or `int`. When `stdin` is configured, the runner first sends the line to the application, then systemd applies its signal and kill policy if the app stays up. This can take up to two grace periods. `kill` sends SIGKILL to the application's service.
+
+The application user and group must exist inside the guest. Specify a user alone to use its primary group. Omitting both runs as guest root. With a user configured, the runner uses /usr/bin/getent, rejects UID or GID zero, clears supplementary groups, sets HOME, USER and LOGNAME and prevents privilege gains across exec. Missing accounts fail startup. Grant the account access to the working directory and application files. A configuration update takes effect on the next restart. The runner retains its private stdin socket and console access.
+
+Older agents lacking `supports_run_as` are incompatible even though protocol and package version numbers are unchanged. Use the agent update endpoint before managing those guests.
 
 Each application has its own systemd service. Apps in a running guest survive browser disconnections and vNode restarts. The agent setup service starts when the guest boots. Application services are started through the API. Desired configuration lives in Turso and is reapplied on `start` or `restart`. Application environment variables are part of that configuration, so the node's database and its backups are sensitive.
 

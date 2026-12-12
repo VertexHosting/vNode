@@ -1,3 +1,4 @@
+mod identity;
 use std::{
     env,
     error::Error,
@@ -45,6 +46,7 @@ async fn dispatch() -> Result<i32, AgentError> {
             "{}",
             serde_json::to_string(&VersionInfo {
                 version: VERSION.into(),
+                supports_run_as: true,
                 protocol: PROTOCOL_VERSION
             })?
         ),
@@ -221,6 +223,8 @@ async fn rpc(request: Request) -> Result<Status, AgentError> {
         Request::Status { .. } => {}
         Request::Start { config, .. } | Request::Restart { config, .. } => {
             config.validate()?;
+            // Fail before interrupting an existing process on restart.
+            identity::resolve(config)?;
             let current = status(id).await?;
             if matches!(request, Request::Start { .. }) && current.state == "running" {
                 return Ok(current);
@@ -321,10 +325,15 @@ async fn run_application(id: &str) -> Result<i32, AgentError> {
     let config = load_config(id)?;
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut child = Command::new(config.command)
-        .args(config.args)
-        .current_dir(config.working_directory)
-        .envs(config.environment)
+    let mut command = Command::new(&config.command);
+    command
+        .args(&config.args)
+        .current_dir(&config.working_directory)
+        .envs(&config.environment);
+    if let Some(identity) = identity::resolve(&config)? {
+        identity.apply(&mut command)?;
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

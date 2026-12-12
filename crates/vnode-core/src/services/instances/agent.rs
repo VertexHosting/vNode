@@ -112,7 +112,7 @@ impl InstanceService {
             "broken" => Ok(AgentStatus::new("unhealthy")),
             value => match serde_json::from_str::<VersionInfo>(value) {
                 Ok(info) if info.version.len() <= 128 => Ok(AgentStatus {
-                    state: if info.protocol == PROTOCOL_VERSION {
+                    state: if info.protocol == PROTOCOL_VERSION && info.supports_run_as {
                         "healthy"
                     } else {
                         "incompatible"
@@ -181,7 +181,7 @@ impl InstanceService {
                 .await?;
             let info: VersionInfo =
                 serde_json::from_str(&version.stdout).map_err(|_| ManagedError::Guest)?;
-            if info.protocol != PROTOCOL_VERSION {
+            if info.protocol != PROTOCOL_VERSION || !info.supports_run_as {
                 return Err(ManagedError::AgentUnavailable);
             }
             self.guest(

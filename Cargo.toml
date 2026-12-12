@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/*"]
+exclude = ["blueprint"]
 default-members = ["crates/vnode", "crates/vnode-agent"]
 resolver = "3"
 

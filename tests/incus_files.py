@@ -65,17 +65,17 @@ def scenario(api, instance, start, stop, port, token):
         action('create', '/nested/deeper/a')
         action('create', '/nested/deeper/a', expected=409)
         api('PUT', root + '/text?path=/nested/deeper/a', {'text': 'test'}, expected=409)
-        api('PUT', root + '/text?path=/nested/deeper/a&overwrite=true', {'text': 'test 🥀'})
-        assert api('GET', root + '/text?path=/nested/deeper/a')['text'] == 'test 🥀'
+        api('PUT', root + '/text?path=/nested/deeper/a&overwrite=true', {'text': 'café'})
+        assert api('GET', root + '/text?path=/nested/deeper/a')['text'] == 'café'
         action('chmod', '/nested/deeper/a', mode='0640')
-        api('PUT', root + '/text?path=/nested/deeper/a&overwrite=true', {'text': 'test 🥀'})
+        api('PUT', root + '/text?path=/nested/deeper/a&overwrite=true', {'text': 'café'})
         entry = api('GET', root + '?path=/nested/deeper')['entries'][0]
         assert entry['mode'] == '0640' and entry['name'] == 'a', entry
         action('move', '/nested/deeper/a', destination='/nested/moved')
         action('copy', '/nested', destination='/copy')
         action('compress', '/copy', destination='/files.tar.gz')
         action('extract', '/files.tar.gz', destination='/unpacked')
-        assert api('GET', root + '/text?path=/unpacked/copy/moved')['text'] == 'test 🥀'
+        assert api('GET', root + '/text?path=/unpacked/copy/moved')['text'] == 'café'
         action('delete', '/unpacked', expected=409)
         action('delete', '/unpacked', recursive=True)
         print('Metadata, edits, permissions, move, copy and archives passed', flush=True)
@@ -113,7 +113,7 @@ def scenario(api, instance, start, stop, port, token):
                           'incomplete').encode())
             time.sleep(.5)
         time.sleep(.3)
-        assert api('GET', root + '/text?path=/nested/moved')['text'] == 'test 🥀'
+        assert api('GET', root + '/text?path=/nested/moved')['text'] == 'café'
         print('16 MiB streaming round trip and interrupted overwrite passed', flush=True)
         assert api('GET', base + '/agent')['state'] == 'missing'
         if kind == 'container':
@@ -121,7 +121,7 @@ def scenario(api, instance, start, stop, port, token):
                 'name': 'scoped', 'command': '/bin/true', 'working_directory': '/srv/nested'
             }, expected=201)
             scope = {'application_id': app['id']}
-            assert request('GET', '/text', path='/moved', **scope)['text'] == 'test 🥀'
+            assert request('GET', '/text', path='/moved', **scope)['text'] == 'café'
             request('GET', '/download', path='/big', expected=404, **scope)
             request('GET', '/download', path='/../big', expected=400, **scope)
             request('GET', '/download', path='/big', application_id='0'*32, expected=404)

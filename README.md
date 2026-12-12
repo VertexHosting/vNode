@@ -1,0 +1,58 @@
+# vNode
+
+vNode is a Rust service that lets a hosting panel manage Incus containers and virtual machines on a single Linux host. The panel chooses where to run a workload and who can access it. vNode handles provisioning, networking, files and live consoles on that host.
+
+[API reference](docs/api.md) · [Blueprints](docs/blueprints.md) · [Networking](docs/networking.md) · [Consoles](docs/consoles.md) · [Files](docs/files.md) · [Monitoring](docs/stats.md)
+
+## Run locally
+
+Use a Linux host with a current stable Rust toolchain, a running Incus daemon and trusted access to its Unix socket. The following commands build vNode and the guest agent used for managed applications.
+
+```sh
+cargo build --locked
+./target/debug/vnode doctor
+./target/debug/vnode
+```
+
+`doctor` checks the API address, token configuration, database, Incus connection and storage pool without starting the server. vNode repeats these checks at startup and applies pending database migrations automatically.
+
+With the defaults, you can check the server from another terminal.
+
+```sh
+curl -fsS http://127.0.0.1:8080/
+```
+
+The health check is public. All `/v1` requests and WebSocket upgrades require `Authorization: Bearer <API_TOKEN>`. Keep the token on the panel backend. It grants administrative access to the node. Use TLS or an encrypted private network for remote connections.
+
+## Configuration
+
+Set environment variables directly or use a local `.env` file. Omit `API_TOKEN` to generate one on first startup. vNode saves it in `.env` in the working directory. An explicitly empty token fails validation.
+
+| Variable | Default |
+| --- | --- |
+| `API_HOST` | `127.0.0.1:8080` |
+| `INCUS_SOCKET_PATH` | `/var/lib/incus/unix.socket` |
+| `INCUS_STORAGE_POOL` | `default` |
+| `DB_DSN` | `db/vnode.db` |
+| `VNODE_STATS_INTERVAL_SECONDS` | `5` |
+
+If your Incus pool has a different name, set `INCUS_STORAGE_POOL` before running `doctor`. To create a new directory pool, also set `INCUS_STORAGE_SOURCE` to a dedicated absolute path.
+
+For a systemd installation, run `cargo build --release --locked` and launch `./target/release/vnode install` as root. The interactive installer guides you through configuration and service setup.
+
+## Connect a panel
+
+1. [Create an instance](docs/api.md#instance-lifecycle) and save the returned ID. Follow the `Location` header until creation finishes.
+2. If you supplied [blueprint instructions](docs/blueprints.md), poll `provisioning_url` separately. The guest can be ready before its application finishes installing.
+3. Use [bulk statistics](docs/stats.md) for the instance list and [WebSocket consoles](docs/consoles.md) for interactive sessions.
+
+## Development
+
+```sh
+cargo check --workspace
+cargo clippy --workspace --all-targets
+cargo test --workspace
+cargo test --manifest-path crates/vnode-core/file-worker/Cargo.toml
+```
+
+The [Python integration tests](tests/) create real Incus resources. Run them on a test host with the required images and KVM support for VM scenarios.

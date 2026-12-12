@@ -12,6 +12,10 @@ pub async fn dispatch(args: impl IntoIterator<Item = OsString>) -> Result<bool, 
     let Some(command) = args.next() else {
         return Ok(false);
     };
+    if command == "install" {
+        install::run(args)?;
+        return Ok(true);
+    }
     if let Some(extra) = args.next() {
         return Err(format!("Unexpected argument {extra:?}. Run `vnode help` for usage.").into());
     }
@@ -24,7 +28,6 @@ pub async fn dispatch(args: impl IntoIterator<Item = OsString>) -> Result<bool, 
             db.migrations.migrate().await?;
             println!("Database migrations complete.");
         }
-        Some("install") => install::run()?,
         Some("doctor") => vnode_core::doctor::check(&Env::load()?).await?,
         _ => {
             return Err(format!("Unknown command {command:?}. Run `vnode help` for usage.").into());
@@ -35,6 +38,6 @@ pub async fn dispatch(args: impl IntoIterator<Item = OsString>) -> Result<bool, 
 
 fn print_help() {
     println!(
-        "vNode\n\nUsage: vnode [command]\n\n  (no command)  Run preflight checks and start the API\n  doctor        Check this environment without starting the API\n  migrate       Apply pending database migrations using the current environment\n  install       Set up vNode interactively as a systemd service\n  help          Show this help\n\nSet VNODE_DOCTOR=false to skip the automatic startup checks."
+        "vNode\n\nUsage: vnode [command]\n\n  (no command)  Run preflight checks and start the API\n  doctor        Check this environment without starting the API\n  migrate       Apply pending database migrations using the current environment\n  install       Set up the systemd service (see vnode install --help)\n  help          Show this help\n\nSet VNODE_DOCTOR=false to skip the automatic startup checks."
     );
 }

@@ -3953,7 +3953,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vertex-blueprint"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -3966,7 +3966,7 @@ dependencies = [
 
 [[package]]
 name = "vnode"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "indicatif",
  "nanoid",
@@ -3984,7 +3984,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "serde",
@@ -3995,7 +3995,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -4009,7 +4009,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -4034,7 +4034,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-ctl"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dotenvy",
  "libc",
@@ -4046,7 +4046,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-db"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -4059,7 +4059,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-incus"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "futures-util",

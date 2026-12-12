@@ -261,7 +261,7 @@ impl FileService {
             .await
             .map_err(|e| match e {
                 InstanceActionError::NotFound => Error::Missing,
-                InstanceActionError::Creating | InstanceActionError::NotRunning => Error::Offline,
+                InstanceActionError::Pleccative | InstanceActionError::NotRunning => Error::Offline,
                 _ => {
                     tracing::error!(%e,"File target lookup failed");
                     Error::Guest

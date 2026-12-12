@@ -15,14 +15,119 @@ use crate::CommandError;
 const SERVICE: &str = "vnode.service";
 const SYSTEMD_DIR: &str = "/etc/systemd/system";
 
-pub(super) fn run() -> Result<(), CommandError> {
+#[derive(Default)]
+struct Options {
+    unattended: bool,
+    values: std::collections::BTreeMap<String, String>,
+}
+
+impl Options {
+    fn parse(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Self, CommandError> {
+        let mut options = Self::default();
+        while let Some(arg) = args.next() {
+            options.unattended = true;
+            let arg = arg.to_str().ok_or("Expected UTF-8 install options")?;
+            let (key, inline) = arg
+                .split_once('=')
+                .map_or((arg, None), |(k, v)| (k, Some(v)));
+            let value = match key {
+                "--non-interactive" | "--no-start" | "--replace" | "--lvm-thin"
+                    if inline.is_none() =>
+                {
+                    String::new()
+                }
+                "--dir" | "--api-host" | "--incus-socket" | "--db-dsn" | "--storage" | "--pool"
+                | "--storage-source" | "--quota-size-gib" => inline
+                    .map(String::from)
+                    .or_else(|| args.next()?.into_string().ok())
+                    .filter(|s| {
+                        !s.is_empty() && !s.starts_with("--") && !s.chars().any(char::is_control)
+                    })
+                    .ok_or_else(|| format!("Expected a value for {key}"))?,
+                _ => {
+                    return Err(
+                        format!("Invalid install option {key}. See vnode install --help").into(),
+                    );
+                }
+            };
+            if options.values.insert(key.to_owned(), value).is_some() {
+                return Err(format!("Duplicate option {key}").into());
+            }
+        }
+        let storage = options
+            .values
+            .get("--storage")
+            .map(String::as_str)
+            .unwrap_or("existing");
+        for (flag, allowed) in [
+            ("--lvm-thin", storage == "lvm"),
+            ("--storage-source", matches!(storage, "dir" | "quota-dir")),
+            ("--quota-size-gib", storage == "quota-dir"),
+        ] {
+            if !allowed && options.has(flag) {
+                return Err(format!("{flag} cannot be used with storage mode {storage}").into());
+            }
+        }
+        Ok(options)
+    }
+    fn has(&self, key: &str) -> bool {
+        self.values.contains_key(key)
+    }
+    fn value(
+        &self,
+        key: &str,
+        label: &str,
+        default: &str,
+        valid: impl Fn(&str) -> bool,
+    ) -> Result<String, CommandError> {
+        if !self.unattended {
+            return ask(label, default, valid);
+        }
+        let value = self.values.get(key).map(String::as_str).unwrap_or(default);
+        if !valid(value) {
+            return Err(format!("Invalid value for {key}").into());
+        }
+        Ok(value.into())
+    }
+}
+
+pub(super) fn run(args: impl Iterator<Item = std::ffi::OsString>) -> Result<(), CommandError> {
+    let mut args = args.peekable();
+    if matches!(args.peek().and_then(|v| v.to_str()), Some("--help" | "-h")) {
+        println!(
+            "Usage: vnode install [options]
+
+No options opens the guided installer. Any option skips all prompts.
+  --non-interactive       Install with defaults
+  --dir PATH              Installation directory [/opt/vnode]
+  --api-host IP:PORT      API listen address [{}]
+  --incus-socket PATH     Incus socket [/var/lib/incus/unix.socket]
+  --db-dsn PATH           Database file [db/vnode.db]
+  --storage MODE          existing (default), dir, quota-dir, lvm, zfs
+  --pool NAME             Existing pool [default] or new pool [vnode]
+  --storage-source PATH   Directory pool path [DIR/instances]
+  --quota-size-gib N      Quota directory size [20]
+  --lvm-thin              Enable thin provisioning for LVM
+  --replace               Replace installed binaries, keeping .env
+  --no-start              Leave service enablement and runtime unchanged",
+            vnode_core::env::default_api_host()
+        );
+        return Ok(());
+    }
+    let opts = Options::parse(args)?;
+
     // SAFETY: geteuid takes no arguments and reads only the process identity.
     if unsafe { libc::geteuid() } != 0 {
         return Err("The systemd installer needs root. Run `sudo ./vnode install`.".into());
     }
 
     println!("vNode installer");
-    let directory = ask("Installation directory", "/opt/vnode", valid_install_path)?;
+    let directory = opts.value(
+        "--dir",
+        "Installation directory",
+        "/opt/vnode",
+        valid_install_path,
+    )?;
     let destination = Path::new(&directory);
     validate_directory(destination)?;
 
@@ -46,6 +151,7 @@ pub(super) fn run() -> Result<(), CommandError> {
     let binary_exists = inspect_file(&binary)?.is_some();
     let copy_binary = match (binary_exists, executable == binary) {
         (false, _) => true,
+        (true, false) if opts.unattended => opts.has("--replace"),
         (true, false) => confirm("Replace the installed vNode binary", false)?,
         (true, true) => false,
     };
@@ -65,16 +171,20 @@ pub(super) fn run() -> Result<(), CommandError> {
             println!("Keeping the existing {}.", env_file.display());
             None
         }
-        None => Some(ask_configuration(destination)?),
+        None => Some(configuration(destination, &opts)?),
     };
-    let start = confirm("Enable at boot and start or restart the service now", true)?;
+    let start = if opts.unattended {
+        !opts.has("--no-start")
+    } else {
+        confirm("Enable at boot and start or restart the service now", true)?
+    };
     println!(
         "Binary  {}\nConfig  {}\nService {}",
         binary.display(),
         env_file.display(),
         unit_path.display()
     );
-    if !confirm("Install vNode with these settings", false)? {
+    if !opts.unattended && !confirm("Install vNode with these settings", false)? {
         println!("Installation cancelled.");
         return Ok(());
     }
@@ -155,21 +265,31 @@ pub(super) fn run() -> Result<(), CommandError> {
     Ok(())
 }
 
-fn ask_configuration(destination: &Path) -> Result<String, CommandError> {
-    let host = ask("API listen IP:port", "127.0.0.1:8080", |value| {
-        value
-            .parse::<SocketAddr>()
-            .is_ok_and(|addr| addr.port() != 0)
-    })?;
-    let socket = ask("Incus Unix socket", "/var/lib/incus/unix.socket", |value| {
-        Path::new(value).is_absolute()
-    })?;
-    let database = ask(
+fn configuration(destination: &Path, opts: &Options) -> Result<String, CommandError> {
+    let host = opts.value(
+        "--api-host",
+        "API listen IP:port",
+        &vnode_core::env::default_api_host(),
+        |value| {
+            value
+                .parse::<SocketAddr>()
+                .is_ok_and(|addr| addr.port() != 0)
+        },
+    )?;
+    let socket = opts.value(
+        "--incus-socket",
+        "Incus Unix socket",
+        "/var/lib/incus/unix.socket",
+        |value| Path::new(value).is_absolute(),
+    )?;
+    let database = opts.value(
+        "--db-dsn",
         "Database file (relative to the install directory or absolute)",
         "db/vnode.db",
         |value| Path::new(value).file_name().is_some(),
     )?;
-    let storage = ask(
+    let storage = opts.value(
+        "--storage",
         "Storage setup (existing / dir / quota-dir / lvm / zfs)",
         "existing",
         |value| matches!(value, "existing" | "dir" | "quota-dir" | "lvm" | "zfs"),
@@ -179,7 +299,7 @@ fn ask_configuration(destination: &Path) -> Result<String, CommandError> {
     } else {
         "vnode"
     };
-    let pool = ask("Incus storage pool name", default_pool, |value| {
+    let pool = opts.value("--pool", "Incus storage pool name", default_pool, |value| {
         !matches!(value, "." | "..")
             && value
                 .bytes()
@@ -202,7 +322,8 @@ fn ask_configuration(destination: &Path) -> Result<String, CommandError> {
     match storage.as_str() {
         "dir" | "quota-dir" => {
             let default = destination.join("instances");
-            let source = ask(
+            let source = opts.value(
+                "--storage-source",
                 "Incus storage directory",
                 default.to_str().expect("UTF-8 installation path"),
                 |value| {
@@ -217,17 +338,24 @@ fn ask_configuration(destination: &Path) -> Result<String, CommandError> {
             env_value(&mut config, "INCUS_STORAGE_DRIVER", "dir");
             env_value(&mut config, "INCUS_STORAGE_SOURCE", &source);
             if storage == "quota-dir" {
-                let size = ask("Total quota filesystem size in GiB", "20", |value| {
-                    value
-                        .parse::<u64>()
-                        .is_ok_and(|size| size > 0 && size <= (i64::MAX as u64 >> 30))
-                })?;
+                let size = opts.value(
+                    "--quota-size-gib",
+                    "Total quota filesystem size in GiB",
+                    "20",
+                    |value| {
+                        value
+                            .parse::<u64>()
+                            .is_ok_and(|size| size > 0 && size <= (i64::MAX as u64 >> 30))
+                    },
+                )?;
                 env_value(&mut config, "INCUS_STORAGE_DIR_QUOTA_SIZE_GIB", &size);
             }
         }
         "lvm" => {
             env_value(&mut config, "INCUS_STORAGE_DRIVER", "lvm");
-            if confirm("Use LVM thin provisioning", false)? {
+            if opts.has("--lvm-thin")
+                || (!opts.unattended && confirm("Use LVM thin provisioning", false)?)
+            {
                 env_value(&mut config, "INCUS_STORAGE_LVM_THIN", "true");
             }
         }
@@ -368,4 +496,46 @@ fn systemctl(args: &[&str]) -> Result<(), CommandError> {
         .into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn parse(args: &[&str]) -> Result<Options, CommandError> {
+        Options::parse(args.iter().map(std::ffi::OsString::from))
+    }
+    #[test]
+    fn unattended_defaults() {
+        assert!(!parse(&[]).unwrap().unattended);
+        let opts = parse(&["--non-interactive"]).unwrap();
+        let config = configuration(Path::new("/opt/vnode"), &opts).unwrap();
+        assert!(config.contains("INCUS_STORAGE_POOL=\"default\""));
+        assert!(config.contains(&vnode_core::env::default_api_host()));
+        assert!(config.contains("API_TOKEN="));
+    }
+    #[test]
+    fn mixed_options_and_invalid_combinations() {
+        let opts = parse(&[
+            "--storage=quota-dir",
+            "--quota-size-gib",
+            "40",
+            "--no-start",
+        ])
+        .unwrap();
+        let config = configuration(Path::new("/opt/custom"), &opts).unwrap();
+        assert!(config.contains("/opt/custom/instances"));
+        assert!(config.contains("INCUS_STORAGE_DIR_QUOTA_SIZE_GIB=\"40\""));
+        assert!(opts.has("--no-start"));
+        for args in [
+            vec!["--pool"],
+            vec!["--lvm-thin"],
+            vec!["--bad"],
+            vec!["--dir", "--no-start"],
+            vec!["--pool=x", "--pool=y"],
+        ] {
+            assert!(parse(&args).is_err());
+        }
+        let bad = parse(&["--api-host", "invalid"]).unwrap();
+        assert!(configuration(Path::new("/opt/vnode"), &bad).is_err());
+    }
 }

@@ -1,6 +1,6 @@
 # vNode panel API
 
-The default base is `http://127.0.0.1:8080/v1`. Only `GET /` outside this base is public. It checks HTTP liveness. Send `Authorization: Bearer <API_TOKEN>` on every v1 request and WebSocket upgrade. Use TLS termination or an encrypted private network. Keep the node token in the panel backend. It grants full administration, including guest exec, raw Incus configuration and installation scripts. Enforce tenant authorization and allowlist customer inputs in the panel.
+The default base is `http://127.0.0.1:22014/v1`. Only `GET /` outside this base is public. It checks HTTP liveness. Send `Authorization: Bearer <API_TOKEN>` on every v1 request and WebSocket upgrade. Use TLS termination or an encrypted private network. Keep the node token in the panel backend. It grants full administration, including guest exec, raw Incus configuration and installation scripts. Enforce tenant authorization and allowlist customer inputs in the panel.
 
 Send JSON unless noted. Typical success is `{"status":200,"code":"(๑>◡<๑)","data":{...}}`. Use HTTP status for control flow. Data and error messages are optional. Allow empty 204 responses and plain-text framework validation errors. Expect 401 for invalid auth, 404 for missing resources and 409 for conflicting state.
 
@@ -20,6 +20,10 @@ Create with `POST /instances`. Example for an isolated guest without NICs:
 ```
 
 Use `virtual-machine` for a VM. Omitting `networking` retains profile networking. On 202 store the node and `data.id` immediately. Poll the Location URL every few seconds for `data.status` of `creating`, `ready` or `failed`. If present, poll `data.provisioning_url` separately until installation succeeds, fails or is interrupted. Provisioning can start a guest even with `start:false`. Avoid blind create retries after an ambiguous timeout. There is no idempotency key.
+
+In Rust, `Pleccative` means instance creation is in progress. The database and API still use `creating`.
+
+[Check this out I guess](https://the-third-option.fandom.com/wiki/The_Third_Option_Wiki)
 
 Below, `I` means `/instances/{id}` and `A` means `I/applications/{app}`. WS means a GET upgrade.
 

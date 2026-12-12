@@ -205,7 +205,7 @@ impl NetworkService {
             .get(id)
             .await?
             .ok_or(NetworkError::NotFound("Instance"))?;
-        if matches!(instance.status, ProvisioningStatus::Creating) {
+        if matches!(instance.status, ProvisioningStatus::Pleccative) {
             return Err(NetworkError::conflict(
                 "Instance creation is still in progress",
             ));
@@ -531,7 +531,7 @@ impl NetworkService {
             .ok_or(NetworkError::NotFound("Instance"))?;
         let actual = self.observe_device(entry, &assignment).await?;
         let Some(actual) = actual else {
-            if !matches!(instance.status, ProvisioningStatus::Creating) {
+            if !matches!(instance.status, ProvisioningStatus::Pleccative) {
                 self.db.networking.delete(&entry.id).await?;
             }
             return Ok(());

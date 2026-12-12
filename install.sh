@@ -58,7 +58,8 @@ prepare_incus() {
 
 main() {
     if [[ ${1:-} == --private ]]; then private=true; shift; fi
-    [[ $# == 0 ]] || fail 'Usage: bash install.sh [--private]'
+    local unattended=false
+    if (( $# )); then unattended=true; fi
     [[ $(uname -s) == Linux ]] || fail 'vNode needs Linux.'
     local arch tool
     case "$(uname -m)" in
@@ -67,7 +68,10 @@ main() {
         *) fail "Unsupported CPU $(uname -m). Use amd64 or arm64." ;;
     esac
     local root=()
-    if (( EUID != 0 )); then root=(sudo); fi
+    if (( EUID != 0 )); then
+        root=(sudo)
+        if $unattended; then root+=(-n); fi
+    fi
     for tool in curl tar sha256sum awk systemctl "${root[@]}"; do
         command -v "$tool" >/dev/null || fail "Missing required command $tool."
     done
@@ -85,6 +89,13 @@ main() {
     tar -xzf "$work/$archive" -C "$work" --no-same-owner vnode vnode-agent
     unset GH_TOKEN GITHUB_TOKEN
     "$work/vnode" help >/dev/null || fail 'The release cannot run on this system. Check glibc and temporary directory execution permissions.'
+    if $unattended; then
+        if [[ $1 != --help && $1 != -h ]] && ! command -v incus >/dev/null && [[ ! -S /var/lib/incus/unix.socket && " $* " != *" --incus-socket"* ]]; then
+            fail 'Install Incus before unattended setup or use the guided installer.'
+        fi
+        "${root[@]}" "$work/vnode" install "$@" </dev/null
+        return
+    fi
     { exec 3<>/dev/tty; } 2>/dev/null || fail 'Run this command from an interactive terminal.'
     prepare_incus <&3
     "${root[@]}" "$work/vnode" install <&3

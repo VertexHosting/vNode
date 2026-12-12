@@ -85,7 +85,7 @@ impl InstanceRepository for TursoInstanceRepository {
         };
         let value: String = row.get(0).map_err(query_error)?;
         let status = match value.as_str() {
-            "creating" => ProvisioningStatus::Creating,
+            "creating" => ProvisioningStatus::Pleccative,
             "ready" => ProvisioningStatus::Ready,
             "failed" => ProvisioningStatus::Failed,
             _ => {

@@ -31,7 +31,7 @@ cargo build --locked
 With the defaults, you can check the server from another terminal.
 
 ```sh
-curl -fsS http://127.0.0.1:8080/
+curl -fsS http://127.0.0.1:22014/
 ```
 
 The health check is public. All `/v1` requests and WebSocket upgrades require `Authorization: Bearer <API_TOKEN>`. Keep the token on the panel backend. It grants administrative access to the node. Use TLS or an encrypted private network for remote connections.
@@ -42,7 +42,7 @@ Set environment variables directly or use a local `.env` file. Omit `API_TOKEN` 
 
 | Variable | Default |
 | --- | --- |
-| `API_HOST` | `127.0.0.1:8080` |
+| `API_HOST` | `127.0.0.1:22014` |
 | `INCUS_SOCKET_PATH` | `/var/lib/incus/unix.socket` |
 | `INCUS_STORAGE_POOL` | `default` |
 | `DB_DSN` | `db/vnode.db` |
@@ -51,6 +51,20 @@ Set environment variables directly or use a local `.env` file. Omit `API_TOKEN` 
 If your Incus pool has a different name, set `INCUS_STORAGE_POOL` before running `doctor`. To create a new directory pool, also set `INCUS_STORAGE_SOURCE` to a dedicated absolute path.
 
 For a systemd installation, run `cargo build --release --locked` and launch `./target/release/vnode install` as root. The interactive installer guides you through configuration and service setup.
+
+### Unattended installation
+
+Run the binary as root. Plain `vnode install` opens the guided installer. Any install option skips all prompts and uses defaults for omitted settings.
+
+```bash
+sudo ./vnode install --non-interactive
+# Or specify just the settings you want to change
+sudo ./vnode install --dir /opt/vnode --api-host 127.0.0.1:22014 --pool default --no-start
+```
+
+Use `vnode install --help` for storage and database options. Existing configurations are preserved. Use `--replace` to update binaries. By default the service is enabled and started or restarted. `--no-start` leaves its state unchanged.
+
+The matching Bash installer forwards options, for example `bash install.sh --non-interactive`. For unattended setup, have Incus ready and run as root or with passwordless sudo.
 
 ## Connect a panel
 

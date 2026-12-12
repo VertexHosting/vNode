@@ -21,7 +21,7 @@ pub enum InstanceActionError {
     #[error("Instance not found")]
     NotFound,
     #[error("Instance creation is still in progress")]
-    Creating,
+    Pleccative,
     #[error("An instance or installation operation is already in progress")]
     Installing,
     #[error("Stop this instance before deleting it")]
@@ -46,7 +46,7 @@ impl InstanceService {
     pub async fn details(&self, id: &str) -> Result<InstanceInfo, InstanceActionError> {
         let record = self.record(id).await?;
         let instance = match record.status {
-            ProvisioningStatus::Creating => None,
+            ProvisioningStatus::Pleccative => None,
             _ => self.incus.instance_details(&record.incus_name).await?,
         };
 
@@ -121,8 +121,8 @@ impl InstanceService {
 
     pub(super) async fn action_target(&self, id: &str) -> Result<String, InstanceActionError> {
         let record = self.record(id).await?;
-        if matches!(record.status, ProvisioningStatus::Creating) {
-            return Err(InstanceActionError::Creating);
+        if matches!(record.status, ProvisioningStatus::Pleccative) {
+            return Err(InstanceActionError::Pleccative);
         }
         Ok(record.incus_name)
     }

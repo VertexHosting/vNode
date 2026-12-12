@@ -120,8 +120,8 @@ impl Env {
     }
 }
 
-fn default_api_host() -> String {
-    let host = "127.0.0.1:8080";
+pub fn default_api_host() -> String {
+    let host = "127.0.0.1:22014";
     tracing::info!("Using default API_HOST: {host}");
     host.to_string()
 }

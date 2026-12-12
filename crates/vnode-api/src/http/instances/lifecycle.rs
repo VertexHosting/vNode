@@ -72,7 +72,7 @@ pub(super) fn error_response(id: &str, error: InstanceActionError) -> Response {
     let (code, status) = match &error {
         InstanceActionError::Network(source) => return crate::http::networking::failed(source),
         InstanceActionError::NotFound => (res_codes::NOT_FOUND, StatusCode::NOT_FOUND),
-        InstanceActionError::Creating | InstanceActionError::Installing => {
+        InstanceActionError::Pleccative | InstanceActionError::Installing => {
             (res_codes::OPERATION_IN_PROGRESS, StatusCode::CONFLICT)
         }
         InstanceActionError::Running | InstanceActionError::NotRunning => {

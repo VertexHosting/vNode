@@ -10,7 +10,7 @@ pub struct CreateInput {
 
 #[derive(Clone, Copy)]
 pub enum ProvisioningStatus {
-    Creating,
+    Pleccative,
     Ready,
     Failed,
 }
@@ -18,7 +18,7 @@ pub enum ProvisioningStatus {
 impl ProvisioningStatus {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Creating => "creating",
+            Self::Pleccative => "creating",
             Self::Ready => "ready",
             Self::Failed => "failed",
         }

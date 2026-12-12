@@ -32,6 +32,15 @@ jobs:
         run: |
           set -euo pipefail
           : "${BLUEPRINT_READ_TOKEN:?Set BLUEPRINT_READ_TOKEN with Contents read access to VertexHosting/blueprint}"
+          # Distinguish missing repository access from a missing Contents grant.
+          for endpoint in "repos/VertexHosting/blueprint" "repos/VertexHosting/blueprint/contents/Cargo.toml"; do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $BLUEPRINT_READ_TOKEN" "$GITHUB_API_URL/$endpoint")
+            echo "$endpoint returned HTTP $status"
+            if [[ "$status" != 200 ]]; then
+              echo "::error::Check BLUEPRINT_READ_TOKEN for VertexHosting/blueprint repository access, organization approval and Contents read permission."
+              exit 1
+            fi
+          done
           auth=$(printf 'x-access-token:%s' "$BLUEPRINT_READ_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$auth"
           export BLUEPRINT_AUTH="Authorization: Basic $auth"

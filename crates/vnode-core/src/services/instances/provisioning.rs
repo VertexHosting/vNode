@@ -100,6 +100,12 @@ impl InstanceService {
             tracing::warn!(instance_id = %instance.id, %error, "Instance networking failed");
             status = ProvisioningStatus::Failed;
         }
+        if matches!(status, ProvisioningStatus::Ready)
+            && let Ok(Some(details)) = self.incus.instance_details(&instance.incus_name).await
+            && details.status == "Running"
+        {
+            self.apply_profile_mtu(&details).await;
+        }
         self.db
             .instances
             .finish_provisioning(&instance.id, status)

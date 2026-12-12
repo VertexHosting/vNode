@@ -1,6 +1,7 @@
 mod addresses;
 mod bridges;
 mod devices;
+pub(crate) mod mtu;
 mod ports;
 
 use std::{sync::Arc, time::Duration};
@@ -49,6 +50,7 @@ pub struct NetworkService {
     incus: IncusClient,
     db: Arc<Repository>,
     changes: Mutex<()>,
+    mtu: Option<u16>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -59,11 +61,19 @@ pub struct Resource<T> {
 }
 
 impl NetworkService {
-    pub fn new(incus: IncusClient, db: Arc<Repository>) -> Self {
+    pub fn new(incus: IncusClient, db: Arc<Repository>, mtu: Option<u16>) -> Self {
         Self {
             incus,
             db,
+            mtu,
             changes: Mutex::new(()),
+        }
+    }
+
+    pub(super) async fn target_mtu(&self) -> Option<u32> {
+        match self.mtu {
+            Some(mtu) => Some(mtu.into()),
+            None => mtu::detect().await.map(|v| v.min(1500)),
         }
     }
 

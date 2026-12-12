@@ -120,3 +120,13 @@ The smoke test creates disposable, explicitly named managed bridges and guests. 
 - [Incus 6.0.4 bridge settings](https://raw.githubusercontent.com/lxc/incus/v6.0.4/doc/reference/network_bridge.md)
 - [Incus network ACLs](https://linuxcontainers.org/incus/docs/main/howto/network_acls/)
 - [Incus NAT proxy devices](https://linuxcontainers.org/incus/docs/main/reference/devices_proxy/)
+
+## MTU and VPNs
+
+New bridges use the lowest usable IPv4 or IPv6 outbound MTU, capped at 1500 bytes. Set `INCUS_NETWORK_MTU=1420` in the node environment to choose an explicit value (1280–65535 bytes). Restart vNode after changing the setting. Existing bridge MTUs survive settings updates.
+
+Detection uses local `ip -j route get` lookups for 1.1.1.1 and 2606:4700:4700::1111 and reads the selected interfaces from sysfs. No packets go to those destinations. These routes approximate general internet traffic. Split tunnels, source-based rules and forwarded traffic can use different paths. If no usable route is available and no override is set, Incus keeps its defaults. Run `vnode doctor` to check the target and see warnings for oversized Incus-managed bridges.
+
+Incus 6.0 rejects a device MTU alongside a managed network reference. For a guest using only the default profile with one inherited, named network or bridged NIC and no explicit device MTU, vNode tries to lower the guest link when the target is below 1500. This runs on creation of a running instance, on vNode power-on and after guest readiness before blueprint installation. It requires working Incus exec, /bin/sh, cat, sysfs and ip inside the guest. Failure logs a warning. A VM agent may still be starting at power-on.
+
+This change is runtime-only. Guest network managers and reboots outside vNode can reset it. Custom profiles, multi-NIC configurations, explicit local devices and running guests at service startup are left alone. No shared profile, existing bridge, host firewall or VPN configuration is changed.

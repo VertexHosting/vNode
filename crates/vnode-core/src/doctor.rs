@@ -20,6 +20,9 @@ pub async fn check(env: &Env) -> Result<(), DoctorFailed> {
     let listen = report("API address", listen);
     let database = report("Database", database);
     let incus = report("Incus", incus);
+    if let Some((client, _)) = &incus {
+        crate::services::networking::mtu::check(client, env.incus_network_mtu).await;
+    }
     let pool = match (&database, &incus) {
         (Some(pool_seen), Some((client, drivers))) => report(
             "Storage",

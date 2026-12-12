@@ -80,7 +80,14 @@ impl InstanceService {
         }
         match self.incus.change_instance_power(&name, action).await {
             Err(error) if error.is_not_found() => Err(InstanceActionError::NotFound),
-            result => Ok(result?),
+            result => {
+                result?;
+                drop(_network);
+                if matches!(action, InstancePowerAction::Start) {
+                    self.apply_profile_mtu(&details).await;
+                }
+                Ok(())
+            }
         }
     }
 

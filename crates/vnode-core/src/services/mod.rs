@@ -25,7 +25,11 @@ impl Services {
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         storage::prepare_pool(&incus, &db, env).await?;
         db.installations.interrupt_running().await?;
-        let networking = Arc::new(networking::NetworkService::new(incus.clone(), db.clone()));
+        let networking = Arc::new(networking::NetworkService::new(
+            incus.clone(),
+            db.clone(),
+            env.incus_network_mtu,
+        ));
         let instances = Arc::new(InstanceService::new(
             incus.clone(),
             db.clone(),

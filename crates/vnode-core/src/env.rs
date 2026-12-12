@@ -30,6 +30,7 @@ pub struct Env {
 
     #[serde(default = "default_incus_storage_pool")]
     pub incus_storage_pool: String,
+    pub incus_network_mtu: Option<u16>,
     pub incus_storage_driver: Option<IncusStorageDriver>,
     pub incus_storage_source: Option<String>,
     pub incus_storage_dir_quota_size_gib: Option<u64>,
@@ -77,6 +78,8 @@ fn default_incus_storage_pool() -> String {
 
 #[derive(Debug, Error)]
 pub enum EnvLoadError {
+    #[error("INCUS_NETWORK_MTU must be between 1280 and 65535")]
+    InvalidMtu,
     #[error("Failed to load .env file: {0}")]
     Dotenv(#[from] dotenvy::Error),
 
@@ -97,7 +100,11 @@ impl Env {
             Err(err) => return Err(err.into()),
         }
 
-        Ok(envy::from_env()?)
+        let env: Self = envy::from_env()?;
+        if env.incus_network_mtu.is_some_and(|v| v < 1280) {
+            return Err(EnvLoadError::InvalidMtu);
+        }
+        Ok(env)
     }
 
     pub fn save_generated_api_token(&mut self, token: String) -> io::Result<()> {

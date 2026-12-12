@@ -150,7 +150,10 @@ impl NetworkService {
             return Err(NetworkError::conflict("The bridge name is already in use"));
         }
         let marker = uuid::Uuid::new_v4().simple().to_string();
-        let bridge = configured(input.name, marker, &input.settings)?;
+        let mut bridge = configured(input.name, marker, &input.settings)?;
+        if let Some(mtu) = self.target_mtu().await {
+            bridge.config.insert("bridge.mtu".into(), mtu.to_string());
+        }
         self.check_subnet_overlap(&bridge).await?;
         let entry = self
             .insert(
@@ -192,6 +195,9 @@ impl NetworkService {
             ));
         }
         let mut next = configured(name.into(), previous.marker, &settings)?;
+        if let Some(mtu) = actual.config.get("bridge.mtu") {
+            next.config.insert("bridge.mtu".into(), mtu.clone());
+        }
         // Changing ACL contents while guests are attached would affect existing traffic.
         if next.blocked_destinations != previous.blocked_destinations {
             return Err(NetworkError::invalid(

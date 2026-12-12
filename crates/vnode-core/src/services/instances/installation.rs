@@ -239,6 +239,7 @@ impl InstanceService {
         })
         .await
         .map_err(|_| "Guest command execution or systemd did not become ready")?;
+        self.apply_profile_mtu(&details).await;
 
         if previous.is_some() {
             self.install_stage(id, job, "stopping_application").await?;

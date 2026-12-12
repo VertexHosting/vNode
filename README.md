@@ -4,6 +4,18 @@ vNode is a Rust service that lets a hosting panel manage Incus containers and vi
 
 [API reference](docs/api.md) · [Blueprints](docs/blueprints.md) · [Networking](docs/networking.md) · [Consoles](docs/consoles.md) · [Files](docs/files.md) · [Monitoring](docs/stats.md)
 
+## Install
+
+```bash
+curl -fsSL https://vnode.vertexapp.net/installer | bash
+```
+
+Run in an interactive terminal on a Linux systemd host (amd64 or arm64). The installer downloads the latest stable release, verifies its SHA-256 checksum and asks before installing Incus or changing the vNode service. It prints the installed paths and service commands when done.
+
+**Private releases** require [GitHub CLI](https://cli.github.com/) access to the release repository. Run `gh auth login` as your normal user first. The same command works without a GitHub login once releases are public.
+
+Builds target Ubuntu 24.04 and compatible glibc systems. If Incus is missing, the installer offers the version available from your configured APT repositories. On other distributions [install Incus](https://linuxcontainers.org/incus/docs/main/installing/) first. Existing Incus installations are left alone.
+
 ## Run locally
 
 Use a Linux host with a current stable Rust toolchain, a running Incus daemon and trusted access to its Unix socket. The following commands build vNode and the guest agent used for managed applications.
@@ -56,3 +68,8 @@ cargo test --manifest-path crates/vnode-core/file-worker/Cargo.toml
 ```
 
 The [Python integration tests](tests/) create real Incus resources. Run them on a test host with the required images and KVM support for VM scenarios.
+
+
+## Publishing releases
+
+[GitHub Actions](.github/workflows/build.yml) builds both Linux architectures for pull requests, pushes to main and manual runs. Push a stable tag like `v0.1.0` to publish a GitHub release containing both binaries per architecture, checksums and a version-specific installer. See the [release guide](docs/releases.md) for private and public distribution.

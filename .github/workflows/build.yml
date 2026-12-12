@@ -1,0 +1,85 @@
+name: Build vNode
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev cmake pkg-config
+          rustup toolchain install stable --profile minimal --no-self-update
+      - name: Build and package
+        run: |
+          bash -n install.sh
+          cargo +stable build --release --locked --jobs 2 -p vnode -p vnode-agent
+          target/release/vnode help
+          mkdir dist
+          tar -czf dist/vnode-linux-${{ matrix.arch }}.tar.gz -C target/release vnode vnode-agent
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vnode-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish stable release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: vnode-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Prepare installer and checksums
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ vars.VNODE_RELEASE_REPO || github.repository }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected vMAJOR.MINOR.PATCH"; exit 1; }
+          [[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 1
+          sed -e "s|^repo=.*|repo='$REPO'|" -e "s|^version=.*|version='$TAG'|" install.sh > dist/install.sh
+          bash -n dist/install.sh
+          cd dist
+          sha256sum vnode-linux-{amd64,arm64}.tar.gz > SHA256SUMS
+      - name: Publish both architectures together
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ vars.VNODE_RELEASE_REPO || github.repository }}
+          GH_TOKEN: ${{ vars.VNODE_RELEASE_REPO && secrets.VNODE_RELEASE_TOKEN || github.token }}
+        run: |
+          flags=()
+          if [[ $REPO == "$GITHUB_REPOSITORY" ]]; then flags+=(--verify-tag); fi
+          gh release create "$TAG" --repo "$REPO" "${flags[@]}" --latest \
+            --title "vNode $TAG" --notes "Linux amd64 and arm64. Each archive contains vnode and vnode-agent." \
+            dist/install.sh dist/SHA256SUMS dist/vnode-linux-{amd64,arm64}.tar.gz

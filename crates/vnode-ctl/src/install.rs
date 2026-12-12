@@ -95,23 +95,63 @@ pub(super) fn run() -> Result<(), CommandError> {
         write_new(&unit_path, unit.as_bytes(), 0o644)?;
     }
 
+    println!("\nInstalled vNode");
+    println!("  Directory    {}", destination.display());
+    println!("  Executable   {}", binary.display());
+    if agent_destination.is_file() {
+        println!("  Guest agent  {}", agent_destination.display());
+    }
+    println!("  Config       {} (contains API_TOKEN)", env_file.display());
+    println!("  Systemd unit {}", unit_path.display());
+    // Read the installed config, independent of the shell that launched the installer.
+    let settings = dotenvy::from_path_iter(&env_file)?
+        .collect::<Result<std::collections::HashMap<_, _>, _>>()?;
+    if let Some(path) = settings.get("DB_DSN") {
+        println!("  Database     {}", destination.join(path).display());
+    }
+    for (label, key) in [
+        ("API address", "API_HOST"),
+        ("Incus socket", "INCUS_SOCKET_PATH"),
+        ("Storage pool", "INCUS_STORAGE_POOL"),
+    ] {
+        if let Some(value) = settings.get(key) {
+            println!("  {label:<12} {value}");
+        }
+    }
+
     systemctl(&["daemon-reload"])?;
     if start {
+        // A running service already owns its listen port. It runs doctor on restart.
+        let running = Command::new("systemctl")
+            .args(["is-active", "--quiet", SERVICE])
+            .status()?
+            .success();
+        if !running {
+            let status = Command::new(&binary)
+                .arg("doctor")
+                .current_dir(destination)
+                .env_clear()
+                .env(
+                    "PATH",
+                    "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                )
+                .status()?;
+            if !status.success() {
+                return Err(format!(
+                    "Preflight failed. Check {} and run the installer again.",
+                    env_file.display()
+                )
+                .into());
+            }
+        }
         systemctl(&["enable", SERVICE])?;
-        let action = if binary_exists && copy_binary {
-            "restart"
-        } else {
-            "start"
-        };
-        systemctl(&[action, SERVICE])?;
-        println!(
-            "vNode is enabled at boot and systemd launched it. View logs with `journalctl -u {SERVICE}`."
-        );
+        systemctl(&[if running { "restart" } else { "start" }, SERVICE])?;
+        println!("\nEnabled {SERVICE} at boot and requested startup.");
+    } else {
+        println!("\nService state unchanged. To start, run sudo systemctl enable --now {SERVICE}");
     }
-    println!(
-        "Installation complete. The API token is in {}.",
-        env_file.display()
-    );
+    println!("  Status       systemctl status {SERVICE}");
+    println!("  Logs         journalctl -fu {SERVICE}");
     Ok(())
 }
 

@@ -18,7 +18,13 @@ Builds target Ubuntu 24.04 and compatible glibc systems. If Incus is missing, th
 
 ## Run locally
 
-The `blueprint/` directory is a pinned snapshot of [VertexHosting/blueprint v0.1.0](https://github.com/VertexHosting/blueprint/tree/v0.1.0). Make library changes upstream. To upgrade, replace this directory with a clean export of the new tag, refresh the consumer lockfile and run the tests. No separate checkout or cross-repository token is needed to build.
+The private [Vertex Blueprint](https://github.com/VertexHosting/blueprint) library is pinned as a Git submodule. Clone with `--recurse-submodules`, or run this after pulling changes in an existing checkout.
+
+```sh
+git submodule update --init --recursive
+```
+
+To upgrade, fetch the tags in `blueprint`, check out the desired tag there, then commit the updated gitlink and any lockfile changes in this repository. GitHub Actions uses `BLUEPRINT_READ_TOKEN`, a fine-grained token with Contents read access to VertexHosting/blueprint only.
 
 Use a Linux host with a current stable Rust toolchain, a running Incus daemon and trusted access to its Unix socket. The following commands build vNode and the guest agent used for managed applications.
 

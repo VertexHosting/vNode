@@ -12,6 +12,17 @@ use super::addresses::{AddressPool, IpRange};
 use super::ports::PortPool;
 use super::{NetworkError, NetworkService, require_name, stored};
 
+const BASE_BLOCKS: [&str; 9] = [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "100.64.0.0/10",
+    "::1/128",
+    "fc00::/7",
+    "fe80::/10",
+];
 const OWNER: &str = "user.vnode.network";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -92,6 +103,8 @@ pub struct BridgeView {
 
 #[derive(Serialize, Deserialize)]
 struct Bridge {
+    #[serde(default)]
+    adopted: bool,
     name: String,
     marker: String,
     acl: String,
@@ -169,6 +182,137 @@ impl NetworkService {
         self.bridge(&bridge.name).await
     }
 
+    pub(super) fn should_promote(&self, entry: &Entry, take: bool) -> Result<bool, NetworkError> {
+        let old: Bridge = stored(entry)?;
+        Ok(old.adopted && entry.state != "releasing" && (!old.marker.is_empty() || take))
+    }
+
+    pub(super) async fn adopt_bridge(
+        &self,
+        actual: &Network,
+        etag: &str,
+        explicit: bool,
+        take: bool,
+        previous: Option<&Entry>,
+    ) -> Result<(), NetworkError> {
+        let marker = actual.config.get(OWNER).cloned().unwrap_or_default();
+        let mut desired = Bridge {
+            adopted: true,
+            name: actual.name.clone(),
+            description: actual.description.clone(),
+            acl: format!("vnode-{marker}"),
+            marker,
+            blocked: String::new(),
+            blocked_destinations: vec![],
+            config: actual.config.clone(),
+        };
+        if !desired.owns(actual) {
+            return Err(NetworkError::conflict(
+                "Expected a native, managed Incus bridge without external interfaces",
+            ));
+        }
+        self.check_subnet_overlap(&desired).await?;
+        if let Some(entry) = previous {
+            let old: Bridge = stored(entry)?;
+            if !(old.owns(actual) || old.marker.is_empty() && take && !desired.marker.is_empty()) {
+                return Err(NetworkError::conflict(
+                    "Adopted bridge configuration changed. Review it before taking ownership",
+                ));
+            }
+        }
+        if desired.marker.is_empty() {
+            if take {
+                self.claim_bridge(&mut desired, etag).await?;
+            } else if !explicit {
+                return Err(NetworkError::conflict(
+                    "Unmarked bridge. Set VNODE_DEFAULT_BRIDGE explicitly to use its existing security policy",
+                ));
+            } else {
+                tracing::warn!(bridge=%actual.name,"Using administrator-managed bridge security policy");
+            }
+        } else {
+            if uuid::Uuid::parse_str(&desired.marker).is_err() {
+                return Err(NetworkError::conflict("Invalid vNode ownership marker"));
+            }
+            let acl = self
+                .incus
+                .acl(&desired.acl)
+                .await?
+                .ok_or_else(|| NetworkError::conflict("Missing vNode ACL"))?;
+            desired.blocked = acl["egress"][0]["destination"]
+                .as_str()
+                .unwrap_or_default()
+                .into();
+            let blocked: BTreeSet<_> = desired.blocked.split(',').collect();
+            if !BASE_BLOCKS.iter().all(|cidr| blocked.contains(cidr))
+                || !self.check_acl(&desired).await?
+            {
+                return Err(NetworkError::conflict(
+                    "Existing vNode bridge ACL is incompatible",
+                ));
+            }
+        }
+        desired.adopted = desired.marker.is_empty();
+        if let Some(entry) = previous {
+            self.db
+                .networking
+                .update(
+                    &entry.id,
+                    "applied",
+                    Some(&serde_json::to_string(&desired)?),
+                )
+                .await?;
+            return Ok(());
+        }
+        self.insert(
+            format!("bridge:{}", actual.name),
+            "bridge",
+            None,
+            "applied",
+            &desired,
+            &[],
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn claim_bridge(&self, bridge: &mut Bridge, etag: &str) -> Result<(), NetworkError> {
+        if bridge
+            .config
+            .keys()
+            .any(|key| key.starts_with("security.acls"))
+        {
+            return Err(NetworkError::conflict(
+                "Refusing to overwrite an existing Incus ACL policy",
+            ));
+        }
+        bridge.marker = uuid::Uuid::new_v4().simple().to_string();
+        bridge.acl = format!("vnode-{}", bridge.marker);
+        bridge.blocked = blocked_addresses(&[], &[])?;
+        bridge
+            .config
+            .extend(ownership_config(&bridge.marker, &bridge.acl));
+        self.incus
+            .create_acl(&bridge.acl, &bridge.marker, &bridge.blocked)
+            .await?;
+        if let Err(error) = self
+            .incus
+            .update_bridge(&bridge.name, etag, &bridge.description, &bridge.config)
+            .await
+        {
+            // A timed-out PUT may already have attached the ACL.
+            if let Ok(Some(acl)) = self.incus.acl(&bridge.acl).await
+                && acl["description"].as_str() == Some(bridge.marker.as_str())
+                && acl["used_by"].as_array().is_some_and(Vec::is_empty)
+                && let Err(cleanup) = self.incus.delete_acl(&bridge.acl).await
+            {
+                tracing::warn!(%cleanup,acl=%bridge.acl,"Failed to remove unused ACL");
+            }
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
     pub async fn update_bridge(
         &self,
         name: &str,
@@ -184,19 +328,53 @@ impl NetworkService {
             ));
         }
         let previous: Bridge = stored(&entry)?;
+        if previous.adopted {
+            return Err(NetworkError::conflict(
+                "Adopted bridge configuration is read-only",
+            ));
+        }
         let (actual, etag) = self
             .incus
             .network(name)
             .await?
             .ok_or(NetworkError::NotFound("Incus bridge"))?;
-        if !previous.owns(&actual) {
+        if !previous.owns(&actual) || !self.check_acl(&previous).await? {
             return Err(NetworkError::conflict(
                 "Bridge ownership or security settings changed externally",
             ));
         }
         let mut next = configured(name.into(), previous.marker, &settings)?;
-        if let Some(mtu) = actual.config.get("bridge.mtu") {
-            next.config.insert("bridge.mtu".into(), mtu.clone());
+        // Preserve Incus options that BridgeSettings does not expose.
+        for (key, value) in &actual.config {
+            if !matches!(
+                key.as_str(),
+                "dns.domain"
+                    | "dns.nameservers"
+                    | "ipv4.dhcp.ranges"
+                    | "ipv6.dhcp.ranges"
+                    | "ipv6.dhcp.stateful"
+                    | "ipv4.nat"
+                    | "ipv6.nat"
+                    | "ipv4.dhcp"
+                    | "ipv6.dhcp"
+            ) {
+                next.config
+                    .entry(key.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+        // Preserve implicit Incus defaults on externally created bridges.
+        for (key, default) in [
+            ("ipv4.dhcp", "true"),
+            ("ipv6.dhcp", "true"),
+            ("dns.mode", "managed"),
+        ] {
+            if !actual.config.contains_key(key)
+                && !previous.config.contains_key(key)
+                && next.config.get(key).is_some_and(|v| v == default)
+            {
+                next.config.remove(key);
+            }
         }
         // Changing ACL contents while guests are attached would affect existing traffic.
         if next.blocked_destinations != previous.blocked_destinations {
@@ -248,6 +426,9 @@ impl NetworkService {
         let entry = self
             .entry(&format!("bridge:{name}"), "Managed bridge")
             .await?;
+        if stored::<Bridge>(&entry)?.adopted {
+            return Err(NetworkError::conflict("Cannot delete an adopted bridge"));
+        }
         let actual = self.incus.network(name).await?.map(|(network, _)| network);
         if self.bridge_in_use(name, actual.as_ref()).await? {
             return Err(NetworkError::conflict(
@@ -394,6 +575,9 @@ impl NetworkService {
     }
 
     async fn check_acl(&self, bridge: &Bridge) -> Result<bool, NetworkError> {
+        if bridge.adopted && bridge.marker.is_empty() {
+            return Ok(true);
+        }
         let Some(acl) = self.incus.acl(&bridge.acl).await? else {
             return Ok(false);
         };
@@ -467,19 +651,21 @@ impl Bridge {
     fn owns(&self, actual: &Network) -> bool {
         actual.managed
             && actual.kind == "bridge"
-            && actual.config.get(OWNER) == Some(&self.marker)
-            && actual.config.get("security.acls") == Some(&self.acl)
-            && [
-                "security.acls.default.ingress.action",
-                "security.acls.default.egress.action",
-            ]
-            .iter()
-            .all(|key| {
-                actual
-                    .config
-                    .get(*key)
-                    .is_some_and(|value| value == "allow")
-            })
+            && (!self.adopted || actual.config == self.config)
+            && ((self.adopted && self.marker.is_empty() && !actual.config.contains_key(OWNER))
+                || (actual.config.get(OWNER) == Some(&self.marker)
+                    && actual.config.get("security.acls") == Some(&self.acl)
+                    && [
+                        "security.acls.default.ingress.action",
+                        "security.acls.default.egress.action",
+                    ]
+                    .iter()
+                    .all(|key| {
+                        actual
+                            .config
+                            .get(*key)
+                            .is_some_and(|value| value == "allow")
+                    })))
             && actual
                 .config
                 .get("bridge.driver")
@@ -505,6 +691,31 @@ fn bridge_view(entry: &Entry, desired: &Bridge, actual: Option<Network>) -> Brid
     }
 }
 
+fn ownership_config(marker: &str, acl: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (OWNER.into(), marker.to_owned()),
+        ("security.acls".into(), acl.to_owned()),
+        (
+            "security.acls.default.ingress.action".into(),
+            "allow".into(),
+        ),
+        ("security.acls.default.egress.action".into(), "allow".into()),
+    ])
+}
+fn blocked_addresses(
+    destinations: &[IpNet],
+    families: &[Option<&Family>],
+) -> Result<String, NetworkError> {
+    let mut blocked: BTreeSet<String> = BASE_BLOCKS.map(str::to_owned).into();
+    blocked.extend(destinations.iter().map(|subnet| subnet.trunc().to_string()));
+    blocked.extend(host_addresses()?.iter().map(ToString::to_string));
+    for family in families.iter().flatten() {
+        if let Ok(net) = family.address.parse::<IpNet>() {
+            blocked.insert(net.addr().to_string());
+        }
+    }
+    Ok(blocked.into_iter().collect::<Vec<_>>().join(","))
+}
 fn configured(
     name: String,
     marker: String,
@@ -519,15 +730,7 @@ fn configured(
         ));
     }
     let acl = format!("vnode-{}", marker);
-    let mut config = BTreeMap::from([
-        (OWNER.into(), marker.clone()),
-        ("security.acls".into(), acl.clone()),
-        (
-            "security.acls.default.ingress.action".into(),
-            "allow".into(),
-        ),
-        ("security.acls.default.egress.action".into(), "allow".into()),
-    ]);
+    let mut config = ownership_config(&marker, &acl);
     config.insert("dns.mode".into(), input.dns_mode.as_str().into());
     if input.dns_nameservers.len() > 8
         || input
@@ -569,39 +772,15 @@ fn configured(
     }
     configure_family(&mut config, "ipv4", input.ipv4.as_ref())?;
     configure_family(&mut config, "ipv6", input.ipv6.as_ref())?;
-    let mut blocked: BTreeSet<String> = [
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "100.64.0.0/10",
-        "::1/128",
-        "fc00::/7",
-        "fe80::/10",
-    ]
-    .map(str::to_owned)
-    .into();
-    blocked.extend(
-        input
-            .blocked_destinations
-            .iter()
-            .map(|subnet| subnet.trunc().to_string()),
-    );
-    blocked.extend(host_addresses()?.iter().map(ToString::to_string));
-    for family in [input.ipv4.as_ref(), input.ipv6.as_ref()]
-        .into_iter()
-        .flatten()
-    {
-        if let Ok(net) = family.address.parse::<IpNet>() {
-            blocked.insert(net.addr().to_string());
-        }
-    }
     Ok(Bridge {
+        adopted: false,
         name,
         marker,
         acl,
-        blocked: blocked.into_iter().collect::<Vec<_>>().join(","),
+        blocked: blocked_addresses(
+            &input.blocked_destinations,
+            &[input.ipv4.as_ref(), input.ipv6.as_ref()],
+        )?,
         description: input.description.clone(),
         config,
         blocked_destinations: input.blocked_destinations.clone(),

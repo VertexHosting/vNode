@@ -4,7 +4,15 @@ vNode registers bridge networks, assigns static addresses from administrator-sup
 
 ## Automatic networking
 
-At startup vNode creates or reuses its own persistent IPv4 NAT bridge and IP pool, both named `vnodebr0`. Set `VNODE_DEFAULT_BRIDGE` to choose another name or an empty string to disable automatic setup. vNode tries private /20 subnets in 10.0.0.0/8, checks host routes and Incus networks, and keeps DHCP and static allocations separate. It will not adopt a foreign bridge. Setup failures are logged and leave the other networking modes available.
+At startup vNode creates or reuses its own persistent IPv4 NAT bridge and IP pool, both named `vnodebr0`. Set `VNODE_DEFAULT_BRIDGE` to choose another name or an empty string to disable automatic setup. vNode tries private /20 subnets in 10.0.0.0/8, checks host routes and Incus networks, and keeps DHCP and static allocations separate. If the database is new and the configured bridge exists, vNode verifies the ownership marker and isolation ACL of a previously created vNode bridge. After verification vNode restores full management without rewriting the existing settings or ACL. This also upgrades previously read-only registrations on startup. Normal dependency checks still apply to edits and deletion.
+
+For an administrator-managed bridge without a vNode marker, explicitly set `VNODE_DEFAULT_BRIDGE` to opt in to its existing firewall policy. The administrator must provide isolation and management-address protection. By default guest allocations work but bridge configuration and deletion remain read-only.
+
+Set `VNODE_NETWORK_TAKE_OWNERSHIP=true` to transfer the selected external bridge to vNode at startup. This affects only the configured default bridge, including an existing read-only registration. It adds a persistent ownership marker and a vNode isolation ACL, which can restrict traffic for existing guests. Existing ACL policies are never replaced. Remove the flag after a successful transfer to avoid claiming another bridge later. Turning it off does not undo ownership. Remove dependent pools, interfaces and other attachments before deleting a managed bridge.
+
+Automatic adoption requires a native Incus-managed bridge without an external uplink, private IPv4 NAT, DHCP and explicit DHCP ranges leaving room for static reservations. The standard /20 keeps its original pool boundaries. Other layouts use the largest contiguous range outside DHCP, the gateway and network/broadcast addresses. Keep that range dedicated to vNode. Leases and Incus static addresses are checked before allocation. Run only one active allocator per bridge. Adoption does not import instance records or restore port claims from a lost database.
+
+Setup failures are logged and leave the other networking modes available.
 
 The panel resolves the blueprint's guest port and protocol, chooses a public port, and includes this field in `POST /v1/instances`.
 
@@ -62,7 +70,7 @@ Review policy before applying these rules. Remove guest-specific rules when rele
 
 A managed Linux bridge is a separate interface. vNode never enslaves a host uplink, configures a public host address, changes the host's default route, or installs a separate firewall. Set up upstream routing, routing permissions on the host, firewall ingress and service reservations before publishing public addresses. If the ISP or upstream router uses NAT, configure any upstream port forwarding separately. IPv6 guests need a DHCPv6 client for stateful DHCP or manually configured addresses when DHCP is off. Multiple interfaces can introduce competing guest default routes, which guest configuration controls.
 
-Existing Incus networks appear in discovery. Their configuration and ACLs stay under the existing administrator's control. Managed interfaces and pools use bridges created by vNode.
+Existing Incus networks appear in discovery. Their configuration and ACLs stay under the existing administrator's control. Managed interfaces and pools use bridges created or adopted by vNode.
 
 ## API
 

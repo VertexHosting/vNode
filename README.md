@@ -56,6 +56,7 @@ Set environment variables directly or use a local `.env` file. Omit `API_TOKEN` 
 | `INCUS_SOCKET_PATH` | `/var/lib/incus/unix.socket` |
 | `INCUS_STORAGE_POOL` | `default` |
 | `VNODE_DEFAULT_BRIDGE` | `vnodebr0` ([automatic networking](docs/networking.md#automatic-networking)) |
+| `VNODE_NETWORK_TAKE_OWNERSHIP` | `false` (opt in to permanent management of the selected external bridge) |
 | `VNODE_PORT_LISTEN_ADDRESS` | IPv4 route source address |
 | `DB_DSN` | `db/vnode.db` |
 | `VNODE_STATS_INTERVAL_SECONDS` | `5` |

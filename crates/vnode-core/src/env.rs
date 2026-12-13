@@ -30,6 +30,8 @@ pub struct Env {
 
     #[serde(default = "default_incus_storage_pool")]
     pub incus_storage_pool: String,
+    #[serde(default)]
+    pub vnode_network_take_ownership: bool,
     pub vnode_default_bridge: Option<String>,
     pub vnode_port_listen_address: Option<std::net::Ipv4Addr>,
     pub incus_network_mtu: Option<u16>,

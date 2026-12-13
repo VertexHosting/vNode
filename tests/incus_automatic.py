@@ -15,11 +15,21 @@ edge = bridge + 'e'
 listen = f'10.245.{secrets.randbelow(240)}.1'
 
 
+def create_original(api, instance, start, stop, port, token):
+    original.update(api('GET', '/v1/networks/' + bridge)['network']['config'])
+
+
 def scenario(api, instance, start, stop, port, token):
     api('POST', '/v1/networks', {'name': edge, 'ipv4': {
         'address': listen + '/24', 'nat': False, 'dhcp': False}}, expected=201)
     network = api('GET', '/v1/networks/' + bridge)
-    assert network['owned']
+    assert network['owned'] and network['network']['config'] == original
+    api('DELETE', '/v1/networks/' + bridge, expected=409)
+    edited = api('PUT', '/v1/networks/' + bridge, {
+        'description': 'Recovered by vNode', 'ipv4': {'address': original['ipv4.address'],
+        'dhcp_ranges': original['ipv4.dhcp.ranges'].split(',')}})
+    assert edited['network']['description'] == 'Recovered by vNode'
+    print('Recovered management of an existing bridge with a fresh database', flush=True)
     with socket.socket() as blocked:
         blocked.bind((listen, 0))
         blocked.listen()
@@ -76,7 +86,10 @@ def scenario(api, instance, start, stop, port, token):
 if __name__ == '__main__':
     os.environ['VNODE_PORT_LISTEN_ADDRESS'] = listen
     try:
-        test(Path(sys.argv[1] if len(sys.argv) > 1 else 'target/debug/vnode').resolve(), scenario, bridge)
+        binary = Path(sys.argv[1] if len(sys.argv) > 1 else 'target/debug/vnode').resolve()
+        original = {}
+        test(binary, create_original, bridge)
+        test(binary, scenario, bridge)
     finally:
         for name in (edge, bridge):
             acl = incus('network', 'get', name, 'security.acls', check=False).stdout.strip()

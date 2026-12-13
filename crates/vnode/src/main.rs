@@ -24,25 +24,23 @@ async fn main() {
     let layer = IndicatifLayer::new()
         .with_progress_style(ProgressStyle::with_template("{spinner} {span_name}").unwrap());
     tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::from_default_env())
+        .with(
+            tracing_subscriber::EnvFilter::from_default_env()
+                .add_directive("vnode_startup=info".parse().unwrap()),
+        )
         .with(tracing_subscriber::fmt::layer().with_writer(layer.get_stderr_writer()))
         .with(layer)
         .init();
 
-    let span = tracing::info_span!("Starting vNode");
+    let span = tracing::info_span!(target: "vnode_startup", "Starting vNode");
     span.pb_set_style(
         &ProgressStyle::with_template("{spinner} [{bar:30.cyan/white}] {pos}/{len} {msg}")
             .expect("Invalid progress template"),
     );
-    // Number of startup tasks
-    // 1 - Load env
-    // 2 - Connect Incus
-    // 3 - Init DB
-    // 4 - Run migrations
-    span.pb_set_length(4);
+    span.pb_set_length(7);
     span.pb_start();
 
-    // 1. Load environment
+    // Load environment
     span.pb_set_message("Loading environment variables");
     let mut env = match vnode_core::env::Env::load() {
         Ok(env) => env,
@@ -52,13 +50,17 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    span.pb_inc(1);
     if env.vnode_doctor {
         span.pb_set_message("Checking startup requirements");
-        if vnode_core::doctor::check(&env).await.is_err() {
+        if vnode_core::doctor::preflight(&env).await.is_err() {
+            drop(span);
             std::process::exit(1);
         }
+        span.pb_inc(1);
+    } else {
+        span.pb_set_length(5);
     }
-    span.pb_inc(1);
 
     // Check if the API_TOKEN is empty
     if env.api_token.is_none() {
@@ -83,7 +85,7 @@ async fn main() {
     }
     let env = Arc::new(env);
 
-    // 2. Connect to Incus
+    // Connect to Incus
     span.pb_set_message("Connecting to Incus");
     let incus = match vnode_incus::IncusClient::connect(&env.incus_socket_path).await {
         Ok(incus) => incus,
@@ -95,7 +97,15 @@ async fn main() {
     };
     span.pb_inc(1);
 
-    // 3. Initialize DB connection
+    // On a fresh install Services::init creates the bridge and pool.
+    let probe_early = env.vnode_doctor && vnode_core::doctor::probe_ready(&incus, &env).await;
+    let progress = |message: &str| span.pb_set_message(message);
+    if probe_early {
+        vnode_core::doctor::check_network(&incus, &env, progress).await;
+        span.pb_inc(1);
+    }
+
+    // Initialize DB connection
     span.pb_set_message("Connecting to the database");
     let db = Arc::new(match vnode_db::connect(env.db_driver, &env.db_dsn).await {
         Ok(db) => db,
@@ -105,9 +115,8 @@ async fn main() {
             std::process::exit(1);
         }
     });
-    span.pb_inc(1);
 
-    // 4. Run migrations
+    // Run migrations
     span.pb_set_message("Running migrations");
     if let Err(err) = db.migrations.migrate().await {
         drop(span);
@@ -116,7 +125,7 @@ async fn main() {
     };
     span.pb_inc(1);
 
-    // Initialize services
+    span.pb_set_message("Preparing storage and networking");
     let services = match vnode_core::Services::init(incus, db, &env).await {
         Ok(services) => services,
         Err(error) => {
@@ -126,7 +135,13 @@ async fn main() {
         }
     };
 
-    // Construct AppState
+    span.pb_inc(1);
+    if env.vnode_doctor && !probe_early {
+        vnode_core::doctor::check_network(&services.instances.incus, &env, progress).await;
+        span.pb_inc(1);
+    }
+
+    span.pb_set_message("Starting background services");
     let state = Arc::new(vnode_core::AppState::new(env.clone(), services));
 
     tokio::spawn(state.services.instances.clone().track_installations());
@@ -136,6 +151,7 @@ async fn main() {
         tracker_state.services.instances.track_provisioning().await;
     });
 
+    span.pb_inc(1);
     drop(span);
     println!("{}", make_ascii_rand());
     println!("vNode, made with HATE 💢 and agony by Adrian - https://adr-ian.dev");

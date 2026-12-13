@@ -20,6 +20,6 @@ pub const OPERATION_FAILED: &str = "(×_×)";
 pub const INSTANCE_RUNNING: &str = "(•̀ᴗ•́)و";
 pub const INSTANCE_STOPPED: &str = "(－.－)";
 
-// Poor guy isn't allowed to be shown according to RFC 9110, section 15.3.5.
+// Unfortunately not allowed to be shown according to RFC 9110, section 15.3.5.
 #[allow(dead_code)]
 pub const HONORARY_NO_CONTENT: &str = "(・_・)";

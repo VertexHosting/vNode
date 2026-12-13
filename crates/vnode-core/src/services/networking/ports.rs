@@ -62,7 +62,11 @@ pub(super) type PortPool = PortPoolInput;
 #[serde(deny_unknown_fields)]
 pub struct PortInput {
     pub name: String,
-    pub pool: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<PortProtocol>,
+    #[serde(default = "eth0")]
     pub interface: String,
     pub guest_port: u16,
     pub public_port: Option<u16>,
@@ -71,13 +75,17 @@ pub struct PortInput {
     pub count: u16,
 }
 
+fn eth0() -> String {
+    "eth0".into()
+}
+
 fn one() -> u16 {
     1
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct PortAssignment {
-    pub pool: String,
+    pub pool: Option<String>,
     pub network_interface: String,
     pub listen_address: IpAddr,
     pub protocol: PortProtocol,
@@ -225,7 +233,10 @@ impl NetworkService {
     async fn require_port_pool_unused(&self, name: &str) -> Result<(), NetworkError> {
         for allocation in self.db.networking.entries(Some("port"), None).await? {
             let item: Assignment = stored(&allocation)?;
-            if item.port.is_some_and(|port| port.pool == name) {
+            if item
+                .port
+                .is_some_and(|port| port.pool.as_deref() == Some(name))
+            {
                 return Err(NetworkError::conflict(
                     "Release the pool's port allocations first",
                 ));
@@ -240,17 +251,6 @@ impl NetworkService {
         request: &PortInput,
     ) -> Result<(String, PortAssignment, Device, Vec<String>), NetworkError> {
         validate_port(request)?;
-        let pool: PortPool = stored(
-            &self
-                .entry(&format!("port_pool:{}", request.pool), "Port pool")
-                .await?,
-        )?;
-        self.owned_bridge(&pool.network).await?;
-        if !host_addresses()?.contains(&pool.listen_address) {
-            return Err(NetworkError::conflict(
-                "The port pool listen address is no longer configured on the host",
-            ));
-        }
         let nic = self
             .entry(
                 &logical_key("interface", instance, &request.interface),
@@ -258,6 +258,18 @@ impl NetworkService {
             )
             .await?;
         let nic: Assignment = self.applied_assignment(&nic).await?;
+        let pool: PortPool = match &request.pool {
+            Some(name) => stored(
+                &self
+                    .entry(&format!("port_pool:{name}"), "Port pool")
+                    .await?,
+            )?,
+            None => self.direct_window(request, &nic.network)?,
+        };
+        self.owned_bridge(&pool.network).await?;
+        if request.protocol.is_some_and(|p| p != pool.protocol) {
+            return Err(NetworkError::invalid("Protocol does not match the pool"));
+        }
         if nic.network != pool.network {
             return Err(NetworkError::invalid(
                 "Target interface must be on the port pool's bridge",
@@ -278,7 +290,7 @@ impl NetworkService {
                     "Target must be a static IP allocated to this instance's managed interface",
                 )
             })?;
-        let (_, available) = self.available_ports(&pool).await?;
+        let (_, available) = self.available_ports(&pool, Some(instance)).await?;
         let width = request.count - 1;
         let start = if let Some(start) = request.public_port {
             let end = start
@@ -309,7 +321,7 @@ impl NetworkService {
             end: request.guest_port + width,
         };
         let port = PortAssignment {
-            pool: pool.name,
+            pool: request.pool.clone(),
             network_interface: request.interface.clone(),
             listen_address: pool.listen_address,
             protocol: pool.protocol,
@@ -351,7 +363,7 @@ impl NetworkService {
 
     async fn port_pool_view(&self, pool: PortPool) -> Result<PortPoolView, NetworkError> {
         self.owned_bridge(&pool.network).await?;
-        let (assigned, available) = self.available_ports(&pool).await?;
+        let (assigned, available) = self.available_ports(&pool, None).await?;
         let available_count = available.iter().map(|range| range.width()).sum();
         Ok(PortPoolView {
             pool,
@@ -361,15 +373,137 @@ impl NetworkService {
         })
     }
 
+    // Direct requests use the same availability checks as pools, limited to
+    // exactly the requested socket. Never create a persistent port range.
+    fn direct_window(&self, request: &PortInput, network: &str) -> Result<PortPool, NetworkError> {
+        let start = request
+            .public_port
+            .ok_or_else(|| NetworkError::invalid("Specify public_port without a pool"))?;
+        let protocol = request
+            .protocol
+            .ok_or_else(|| NetworkError::invalid("Specify protocol without a pool"))?;
+        Ok(PortPool {
+            name: String::new(),
+            network: network.into(),
+            listen_address: self.listen_address()?,
+            protocol,
+            ports: vec![PortWindow { start, end: start }],
+            reserved: vec![],
+        })
+    }
+
+    pub(crate) async fn preflight(
+        &self,
+        plan: &super::CreateNetworking,
+    ) -> Result<(), NetworkError> {
+        let mut requested = BTreeSet::new();
+        let mut windows: Vec<PortPool> = Vec::new();
+        for port in &plan.ports {
+            if port.pool.is_some() {
+                continue;
+            }
+            let interface = plan
+                .interfaces
+                .iter()
+                .find(|i| i.name == port.interface)
+                .filter(|i| i.ipv4.is_some())
+                .ok_or_else(|| {
+                    NetworkError::invalid("Direct ports need a managed IPv4 interface")
+                })?;
+            let pool = self.direct_window(port, &interface.network)?;
+            let key = (pool.protocol.as_str(), pool.ports[0].start);
+            if !requested.insert(key) {
+                return Err(NetworkError::conflict("Duplicate public port and protocol"));
+            }
+            if let Some(group) = windows
+                .iter_mut()
+                .find(|g| g.protocol == pool.protocol && g.network == pool.network)
+            {
+                group.ports.extend(pool.ports);
+            } else {
+                windows.push(pool);
+            }
+        }
+        for pool in windows {
+            self.owned_bridge(&pool.network).await?;
+            let (_, available) = self.available_ports(&pool, None).await?;
+            if available.iter().map(|r| r.width()).sum::<usize>() != pool.ports.len() {
+                return Err(NetworkError::conflict(
+                    "Requested public port is reserved or already in use",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    // The creation plan is durable before Incus receives the create request.
+    // Hold its sockets until the worker installs the individual device claims.
+    async fn pending_ports(
+        &self,
+        pool: &PortPool,
+        owner: Option<&str>,
+    ) -> Result<Vec<PortWindow>, NetworkError> {
+        let mut held = Vec::new();
+        for entry in self.db.networking.entries(Some("plan"), None).await? {
+            if entry.state != "pending" || entry.instance_id.as_deref() == owner {
+                continue;
+            }
+            let Some(id) = entry.instance_id.as_deref() else {
+                continue;
+            };
+            let plan: super::devices::Plan = stored(&entry)?;
+            if !plan
+                .configuration
+                .ports
+                .iter()
+                .any(|p| p.pool.is_none() && p.protocol == Some(pool.protocol))
+            {
+                continue;
+            }
+            if !self.db.instances.get(id).await?.is_some_and(|i| {
+                matches!(
+                    i.status,
+                    vnode_db::repositories::instances::ProvisioningStatus::Pleccative
+                )
+            }) {
+                continue;
+            }
+            if self.listen_address()? != pool.listen_address {
+                continue;
+            }
+            for p in plan.configuration.ports {
+                if p.pool.is_none()
+                    && p.protocol == Some(pool.protocol)
+                    && let Some(start) = p.public_port
+                {
+                    held.push(PortWindow { start, end: start });
+                }
+            }
+        }
+        Ok(held)
+    }
+
     async fn available_ports(
         &self,
         pool: &PortPool,
+        owner: Option<&str>,
     ) -> Result<(usize, Vec<PortWindow>), NetworkError> {
         if !host_addresses()?.contains(&pool.listen_address) {
             return Ok((0, Vec::new()));
         }
         let keys: BTreeSet<_> = self.db.networking.claimed().await?.into_iter().collect();
         let mut excluded = pool.reserved.clone();
+        excluded.extend(self.pending_ports(pool, owner).await?);
+        if pool.name.is_empty() {
+            for entry in self.db.networking.entries(Some("port_pool"), None).await? {
+                let existing: PortPool = stored(&entry)?;
+                if existing.listen_address == pool.listen_address
+                    && existing.protocol == pool.protocol
+                {
+                    excluded.extend(existing.ports);
+                }
+            }
+        }
         let protocol = pool.protocol.as_str();
         for devices in self.incus.all_instance_devices().await? {
             for device in devices.values() {
@@ -442,6 +576,13 @@ impl NetworkService {
 
 pub(super) fn validate_port(request: &PortInput) -> Result<(), NetworkError> {
     require_name(&request.name, 48)?;
+    if request.pool.is_none()
+        && (request.protocol.is_none() || request.public_port.is_none() || request.count != 1)
+    {
+        return Err(NetworkError::invalid(
+            "Without a pool specify protocol and one explicit public_port",
+        ));
+    }
     require_name(&request.interface, 15)?;
     if request.guest_port == 0
         || request.public_port == Some(0)

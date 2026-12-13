@@ -16,6 +16,8 @@ pub struct CreateNetworking {
     #[serde(default)]
     pub interfaces: Vec<InterfaceInput>,
     #[serde(default)]
+    pub automatic: bool,
+    #[serde(default)]
     pub ports: Vec<PortInput>,
 }
 
@@ -63,8 +65,8 @@ pub struct InstanceNetworking {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Plan {
-    configuration: CreateNetworking,
+pub(super) struct Plan {
+    pub(super) configuration: CreateNetworking,
     start: bool,
     #[serde(default)]
     error: Option<String>,

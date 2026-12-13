@@ -122,6 +122,7 @@ pub async fn create_instance(
             Some(super::installation::Message { message }),
         )
         .into_response(),
+        Err(CreateError::Network(error)) => crate::http::networking::failed(&error),
         Err(CreateError::Rejected(409)) => {
             ResType::empty(crate::res_codes::CONFLICT, StatusCode::CONFLICT).into_response()
         }

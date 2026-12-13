@@ -22,9 +22,9 @@ pub fn routes(state: Arc<AppState>) -> Router {
             "/v1",
             Router::new()
                 .nest("/instances", instance_routes())
-                .merge(crate::http::files::routes())
-                .merge(crate::http::stats::routes())
-                .merge(crate::http::networking::routes()),
+                .merge(files::routes())
+                .merge(stats::routes())
+                .merge(networking::routes()),
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -50,6 +50,10 @@ fn instance_routes() -> Router<Arc<AppState>> {
         .route(
             "/{id}",
             get(instances::get_instance).delete(instances::delete_instance),
+        )
+        .route(
+            "/{id}/resources",
+            axum::routing::patch(instances::update_resources),
         )
         .route("/{id}/details", get(instances::instance_details))
         .route("/{id}/start", post(instances::start_instance))

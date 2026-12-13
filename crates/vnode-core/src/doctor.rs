@@ -1,7 +1,11 @@
+mod network;
+pub use network::{check_network, probe_ready};
+
 use std::{error::Error, fs, io, path::Path, time::Duration};
 
 use thiserror::Error;
 use tokio::{net::TcpListener, time::timeout};
+use tracing_indicatif::{indicatif_eprintln, indicatif_println};
 use vnode_incus::IncusClient;
 
 use crate::{env::Env, host_checks, services::storage};
@@ -13,7 +17,18 @@ type CheckError = Box<dyn Error + Send + Sync>;
 pub struct DoctorFailed;
 
 pub async fn check(env: &Env) -> Result<(), DoctorFailed> {
-    println!("vNode doctor");
+    let result = preflight(env).await;
+    if let Ok(client) = IncusClient::new(&env.incus_socket_path) {
+        check_network(&client, env, |message| {
+            indicatif_println!("INFO  {message}")
+        })
+        .await;
+    }
+    result
+}
+
+pub async fn preflight(env: &Env) -> Result<(), DoctorFailed> {
+    indicatif_println!("vNode doctor");
     let token = report("API token", check_token(env));
     let (listen, database, incus) =
         tokio::join!(check_listen(env), check_database(env), check_incus(env));
@@ -31,7 +46,7 @@ pub async fn check(env: &Env) -> Result<(), DoctorFailed> {
                 .map(|summary| ((), summary)),
         ),
         _ => {
-            println!("SKIP  Storage requires a successful database and Incus check");
+            indicatif_println!("SKIP  Storage requires a successful database and Incus check");
             None
         }
     };
@@ -44,18 +59,18 @@ pub async fn check(env: &Env) -> Result<(), DoctorFailed> {
     {
         return Err(DoctorFailed);
     }
-    println!("Preflight checks passed.");
+    indicatif_println!("Preflight checks passed.");
     Ok(())
 }
 
 fn report<T>(name: &str, result: Result<(T, String), CheckError>) -> Option<T> {
     match result {
         Ok((value, summary)) => {
-            println!("OK    {name} — {summary}");
+            indicatif_println!("OK    {name} — {summary}");
             Some(value)
         }
         Err(error) => {
-            eprintln!("FAIL  {name} — {error}");
+            indicatif_eprintln!("FAIL  {name} — {error}");
             None
         }
     }

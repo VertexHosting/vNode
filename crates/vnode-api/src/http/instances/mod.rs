@@ -10,4 +10,6 @@ mod lifecycle;
 pub use create::create_instance;
 pub use exec::{execute_instance, instance_logs};
 pub use get::get_instance;
-pub use lifecycle::{delete_instance, instance_details, start_instance, stop_instance};
+pub use lifecycle::{
+    delete_instance, instance_details, start_instance, stop_instance, update_resources,
+};

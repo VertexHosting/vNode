@@ -29,7 +29,14 @@ impl Services {
             incus.clone(),
             db.clone(),
             env.incus_network_mtu,
+            env.vnode_default_bridge
+                .clone()
+                .unwrap_or_else(|| "vnodebr0".into()),
+            env.vnode_port_listen_address,
         ));
+        if let Err(error) = networking.prepare_default().await {
+            tracing::warn!(%error, "Default networking unavailable");
+        }
         let instances = Arc::new(InstanceService::new(
             incus.clone(),
             db.clone(),

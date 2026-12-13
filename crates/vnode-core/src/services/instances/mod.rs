@@ -16,6 +16,7 @@ pub use installation::{
     InstallationError, InstallationStatus, Instructions, MAX_INSTRUCTIONS_BODY,
 };
 mod provisioning;
+mod resources;
 pub use agent::{AgentChange, AgentStatus};
 pub use applications::{
     Application, ApplicationConfig, ApplicationStatus, ConsoleOutput, ManagedAction, ManagedError,
@@ -23,6 +24,7 @@ pub use applications::{
 pub use exec::{CommandOutput, ExecOutput, ExecSession, InteractiveSession};
 pub use lifecycle::{InstanceActionError, InstanceInfo, InstancePowerAction};
 pub use provisioning::ProvisioningStatus;
+pub use resources::ResourcePatch;
 
 pub struct InstanceService {
     pub incus: IncusClient,

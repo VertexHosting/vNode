@@ -4,6 +4,7 @@ mod instance;
 use crate::env::Env;
 pub use host::Host;
 pub use instance::Instance;
+pub(crate) use instance::bytes;
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,

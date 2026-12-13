@@ -24,6 +24,8 @@ pub struct Input {
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error(transparent)]
+    Network(#[from] crate::services::networking::NetworkError),
     #[error("Database error: {0}")]
     DatabaseError(#[from] vnode_db::DbError),
 
@@ -58,10 +60,13 @@ impl InstanceService {
         } else {
             None
         };
-        let controlled = input.networking.is_some();
+        let mut plan = input.networking;
+        if let Some(plan) = &mut plan {
+            self.networking.resolve_interfaces(plan).await?;
+        }
+        let controlled = plan.is_some();
         let start = input.provisioning.is_none() && input.start_after_creation;
-        let networking = input
-            .networking
+        let networking = plan
             .as_ref()
             .map(|plan| plan.encode(start))
             .transpose()
@@ -94,6 +99,15 @@ impl InstanceService {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let incus_name = format!("vnode-{id}");
 
+        let network_guard = if let Some(plan) = &plan
+            && !plan.ports.is_empty()
+        {
+            let guard = self.networking.guard().await;
+            self.networking.preflight(plan).await?;
+            Some(guard)
+        } else {
+            None
+        };
         // Create DB record
         self.db
             .instances
@@ -106,6 +120,7 @@ impl InstanceService {
             })
             .await?;
 
+        drop(network_guard);
         // Create Incus instance
         let result = self
             .incus

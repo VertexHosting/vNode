@@ -30,6 +30,8 @@ pub enum InstanceActionError {
     NotRunning,
     #[error("{0}")]
     InvalidInput(&'static str),
+    #[error("{0}")]
+    ResourceConflict(&'static str),
     #[error("The guest command exceeded its time limit")]
     ExecTimeout,
     #[error("Incus exec error: {0}")]

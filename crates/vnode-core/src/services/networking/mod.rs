@@ -1,4 +1,5 @@
 mod addresses;
+mod automatic;
 mod bridges;
 mod devices;
 pub(crate) mod mtu;
@@ -51,6 +52,8 @@ pub struct NetworkService {
     db: Arc<Repository>,
     changes: Mutex<()>,
     mtu: Option<u16>,
+    default_bridge: String,
+    listen: Option<std::net::Ipv4Addr>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -61,11 +64,19 @@ pub struct Resource<T> {
 }
 
 impl NetworkService {
-    pub fn new(incus: IncusClient, db: Arc<Repository>, mtu: Option<u16>) -> Self {
+    pub fn new(
+        incus: IncusClient,
+        db: Arc<Repository>,
+        mtu: Option<u16>,
+        default_bridge: String,
+        listen: Option<std::net::Ipv4Addr>,
+    ) -> Self {
         Self {
             incus,
             db,
             mtu,
+            default_bridge,
+            listen,
             changes: Mutex::new(()),
         }
     }

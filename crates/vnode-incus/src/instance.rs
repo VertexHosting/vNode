@@ -1,6 +1,6 @@
 use std::{collections::HashMap, time::Duration};
 
-use reqwest::{RequestBuilder, Response, StatusCode};
+use reqwest::{RequestBuilder, Response, StatusCode, header};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -96,7 +96,7 @@ impl InstanceRequestError {
         matches!(
             self,
             Self::Rejected {
-                status: StatusCode::CONFLICT,
+                status: StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED,
                 ..
             }
         )
@@ -181,6 +181,16 @@ impl IncusClient {
         &self,
         name: &str,
     ) -> Result<Option<InstanceDetails>, InstanceRequestError> {
+        Ok(self
+            .instance_details_with_etag(name)
+            .await?
+            .map(|(details, _)| details))
+    }
+
+    pub async fn instance_details_with_etag(
+        &self,
+        name: &str,
+    ) -> Result<Option<(InstanceDetails, String)>, InstanceRequestError> {
         let response = self
             .client
             .get(endpoint("instances", name))
@@ -190,8 +200,43 @@ impl IncusClient {
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        let response: Metadata<InstanceDetails> = check_response(response).await?.json().await?;
-        Ok(Some(response.metadata))
+        let response = check_response(response).await?;
+        let etag = response
+            .headers()
+            .get(header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let response: Metadata<InstanceDetails> = response.json().await?;
+        Ok(Some((response.metadata, etag)))
+    }
+
+    pub async fn patch_instance(
+        &self,
+        name: &str,
+        etag: &str,
+        config: HashMap<String, String>,
+        devices: ProfileDevices,
+    ) -> Result<(), InstanceRequestError> {
+        if etag.is_empty() {
+            return Err(InstanceRequestError::OperationFailed(
+                "Missing instance ETag".into(),
+            ));
+        }
+        let mut patch = serde_json::json!({});
+        if !config.is_empty() {
+            patch["config"] = serde_json::json!(config);
+        }
+        if !devices.is_empty() {
+            patch["devices"] = serde_json::json!(devices);
+        }
+        self.apply_mutation(
+            self.client
+                .patch(endpoint("instances", name))
+                .header(header::IF_MATCH, etag)
+                .json(&patch),
+        )
+        .await
     }
 
     pub async fn change_instance_power(
@@ -223,10 +268,37 @@ impl IncusClient {
         Ok(())
     }
 
-    pub(crate) async fn wait_for_operation(
-        &self,
-        id: &str,
-    ) -> Result<Operation, InstanceRequestError> {
+    pub async fn remove_probe(&self, name: &str, marker: &str) -> Result<(), InstanceRequestError> {
+        let Some(details) = self.instance_details(name).await? else {
+            return Ok(());
+        };
+        if !details.ephemeral
+            || details
+                .config
+                .as_ref()
+                .and_then(|c| c.get("user.vnode.probe"))
+                .map(String::as_str)
+                != Some(marker)
+        {
+            return Err(InstanceRequestError::OperationFailed(
+                "Refusing to remove an unrelated guest".into(),
+            ));
+        }
+        if details.status == "Stopped" {
+            return self.delete_instance(name).await;
+        }
+        let mut url = endpoint("instances", name);
+        url.path_segments_mut().unwrap().push("state");
+        // Incus deletes an ephemeral instance as part of stopping it.
+        self.submit_and_wait(self.client.put(url).json(&ChangeState {
+            action: InstancePowerAction::Stop,
+            timeout: 0,
+            force: true,
+        }))
+        .await
+    }
+
+    pub async fn wait_for_operation(&self, id: &str) -> Result<Operation, InstanceRequestError> {
         let mut url = endpoint("operations", id);
         url.path_segments_mut()
             .expect("Incus URL supports path segments")

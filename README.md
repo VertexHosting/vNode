@@ -36,6 +36,8 @@ cargo build --locked
 
 `doctor` checks the API address, token configuration, database, Incus connection and storage pool without starting the server. vNode repeats these checks at startup and applies pending database migrations automatically.
 
+Both `vnode doctor` and normal startup run a [guest connectivity check](docs/networking.md#startup-connectivity-check) on the default vNode bridge. It starts and removes a temporary Debian container and may download an image. Connectivity warnings leave the API available. Set `VNODE_DOCTOR=false` to skip automatic startup checks.
+
 With the defaults, you can check the server from another terminal.
 
 ```sh
@@ -53,6 +55,8 @@ Set environment variables directly or use a local `.env` file. Omit `API_TOKEN` 
 | `API_HOST` | `127.0.0.1:22014` |
 | `INCUS_SOCKET_PATH` | `/var/lib/incus/unix.socket` |
 | `INCUS_STORAGE_POOL` | `default` |
+| `VNODE_DEFAULT_BRIDGE` | `vnodebr0` ([automatic networking](docs/networking.md#automatic-networking)) |
+| `VNODE_PORT_LISTEN_ADDRESS` | IPv4 route source address |
 | `DB_DSN` | `db/vnode.db` |
 | `VNODE_STATS_INTERVAL_SECONDS` | `5` |
 

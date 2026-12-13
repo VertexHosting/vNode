@@ -44,7 +44,7 @@ impl Traffic {
     }
 }
 
-fn bytes(value: &str, total: Option<u64>) -> Option<u64> {
+pub(crate) fn bytes(value: &str, total: Option<u64>) -> Option<u64> {
     if let Some(percent) = value.strip_suffix('%') {
         let n = percent.parse::<u64>().ok()?;
         return (n <= 100).then_some(total?.checked_mul(n)? / 100);

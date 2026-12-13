@@ -2,6 +2,54 @@
 
 vNode registers bridge networks, assigns static addresses from administrator-supplied pools, and publishes shared-IP TCP and UDP allocations through Incus NAT proxy devices. Network and allocation endpoints require the existing bearer token.
 
+## Automatic networking
+
+At startup vNode creates or reuses its own persistent IPv4 NAT bridge and IP pool, both named `vnodebr0`. Set `VNODE_DEFAULT_BRIDGE` to choose another name or an empty string to disable automatic setup. vNode tries private /20 subnets in 10.0.0.0/8, checks host routes and Incus networks, and keeps DHCP and static allocations separate. It will not adopt a foreign bridge. Setup failures are logged and leave the other networking modes available.
+
+The panel resolves the blueprint's guest port and protocol, chooses a public port, and includes this field in `POST /v1/instances`.
+
+```json
+{
+  "networking": {
+    "ports": [
+      {"name":"minecraft","guest_port":25565,"public_port":25566,"protocol":"tcp"}
+    ]
+  }
+}
+```
+
+With no explicit interfaces, a nonempty ports list requests a managed eth0 with a static DHCP reservation. For private networking with the option to add ports later, send `"networking":{"automatic":true}`. An empty networking object still disables networking. Omitting networking retains the Incus profile, whose NICs cannot be used for managed forwarding.
+
+Direct allocations require one explicit nonzero public port, guest port and protocol (`tcp` or `udp`). Set `VNODE_PORT_LISTEN_ADDRESS` to a local unicast IPv4 address on multi-homed or VPN hosts. The default uses the kernel's source address for an IPv4 route to 1.1.1.1. Existing forwards keep their original address. Behind a router, use the host LAN address here and configure upstream NAT separately.
+
+A direct port does not need a port pool. Host listeners, Incus forwards, other vNode allocations, pending direct requests and ranges covered by named pools return 409 on conflict. Use the named pool for ports inside its range. TCP and UDP are independent. Creation checks availability before returning 202 and again when applying the plan. A host process can still take a socket in between. Poll creation and inspect `GET /v1/instances/{id}/networking` for the final outcome.
+
+To add a port later, POST the single object from the ports array to `/v1/instances/{id}/networking/ports` (201). The interface defaults to eth0. DELETE `/v1/instances/{id}/networking/ports/minecraft` releases it (204). Deleting the instance releases its allocations.
+
+### Startup connectivity check
+
+Startup runs the guest probe immediately after connecting to Incus, before opening the database. If the bridge or storage pool is missing, the check runs once after setup instead. Manual `vnode doctor` checks the existing bridge without creating permanent networking resources. Before the first startup it reports a missing bridge and skips the guest test. An empty `VNODE_DEFAULT_BRIDGE` disables the probe. `VNODE_DOCTOR=false` skips all automatic startup checks and leaves the manual command available.
+
+Doctor requests a disposable, unprivileged Debian 13 container from the Incus image server using the configured storage pool. Incus may download and cache the image. The probe has one CPU, 256 MiB RAM, no inherited profiles and one protected NIC. It checks for a DHCP address and default IPv4 route for up to ten seconds, then tries to resolve `deb.debian.org` and connect to `1.1.1.1:443` independently. No application data is sent over that TCP connection. The test uses the bridge's dynamic DHCP range. It does not check individual static reservations, inbound public ports, TLS or application health.
+
+Guest checks are advisory. A blocked endpoint or a slow boot can cause a warning even on a working network. On connectivity failures doctor looks for UFW and firewalld and prints troubleshooting suggestions. Review any suggested uplink against your VPN and routing policy. The probe never changes host firewall rules.
+
+The probe allows 50 seconds for creation and checks plus ten seconds for cleanup. It only removes its own marked ephemeral guest. If interrupted or if Incus finishes a timed-out create late, inspect `incus list vnode-doctor-` for leftover probes. A late creation remains stopped. Resolve any host policy issues before provisioning applications.
+
+### Host firewall
+
+vNode leaves host firewall policy alone. If UFW denies incoming and routed traffic, allow DHCP and DNS from the bridge, guest egress and the specific forwarded traffic you intend to expose. For example, with the default bridge, an uplink named enp0s31f6 and a Minecraft guest, substitute the guest's assigned IPv4 address from the networking response for GUEST_IP. UFW sees the translated guest port.
+
+```bash
+ufw allow in on vnodebr0 proto udp to any port 67
+ufw allow in on vnodebr0 proto udp to any port 53
+ufw allow in on vnodebr0 proto tcp to any port 53
+ufw route allow in on vnodebr0 out on enp0s31f6
+ufw route allow in on enp0s31f6 out on vnodebr0 proto tcp to GUEST_IP port 25565
+```
+
+Review policy before applying these rules. Remove guest-specific rules when releasing the IP. Run `python3 tests/incus_automatic.py` after a workspace build to check direct requests and forwarding on disposable bridges. The test reports if it had to use a static address because DHCP failed.
+
 ## Which mode to use
 
 | Mode | Configuration |

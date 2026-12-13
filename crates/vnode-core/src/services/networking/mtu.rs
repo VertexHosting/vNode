@@ -1,5 +1,6 @@
 use std::{path::Path, time::Duration};
 use tokio::{process::Command, time::timeout};
+use tracing_indicatif::{indicatif_eprintln, indicatif_println};
 use vnode_incus::IncusClient;
 
 fn link_mtu(name: &str) -> Option<u32> {
@@ -57,19 +58,19 @@ pub(crate) async fn check(client: &IncusClient, configured: Option<u16>) {
         .map(u32::from)
         .or_else(|| detected.map(|v| v.min(1500)))
     else {
-        eprintln!(
+        indicatif_eprintln!(
             "WARN  Network MTU unavailable. Check iproute2 and routes or set INCUS_NETWORK_MTU."
         );
         return;
     };
-    println!("INFO  Network MTU target {target} bytes");
+    indicatif_println!("INFO  Network MTU target {target} bytes");
     if let Some(path) = detected
         && target > path
     {
-        eprintln!("WARN  INCUS_NETWORK_MTU exceeds detected outbound MTU {path}");
+        indicatif_eprintln!("WARN  INCUS_NETWORK_MTU exceeds detected outbound MTU {path}");
     }
     let Ok(networks) = client.networks().await else {
-        eprintln!("WARN  Could not inspect Incus bridge MTUs");
+        indicatif_eprintln!("WARN  Could not inspect Incus bridge MTUs");
         return;
     };
     let recommended = detected.map_or(target, |v| v.min(target));
@@ -80,9 +81,10 @@ pub(crate) async fn check(client: &IncusClient, configured: Option<u16>) {
                 link_mtu(&network.name).or_else(|| network.config.get("bridge.mtu")?.parse().ok())
             && actual > recommended
         {
-            eprintln!(
+            indicatif_eprintln!(
                 "WARN  Incus bridge {} MTU {actual} exceeds recommended {}. Review bridge.mtu before attaching guests.",
-                network.name, recommended
+                network.name,
+                recommended
             );
         }
     }

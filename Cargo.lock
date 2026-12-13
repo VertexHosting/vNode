@@ -3884,7 +3884,7 @@ dependencies = [
 
 [[package]]
 name = "vnode"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "indicatif",
  "nanoid",
@@ -3902,7 +3902,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-agent"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "libc",
  "serde",
@@ -3914,7 +3914,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-api"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "axum",
  "futures-util",
@@ -3928,7 +3928,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3944,6 +3944,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "tracing-indicatif",
  "uuid",
  "vertex-blueprint",
  "vnode-agent",
@@ -3953,7 +3954,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-ctl"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dotenvy",
  "libc",
@@ -3965,7 +3966,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-db"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "async-trait",
  "serde",
@@ -3978,7 +3979,7 @@ dependencies = [
 
 [[package]]
 name = "vnode-incus"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "bytes",
  "futures-util",

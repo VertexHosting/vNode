@@ -8,7 +8,7 @@ use axum::{
 use serde::Serialize;
 use vnode_core::{
     AppState,
-    services::instances::{InstanceActionError, InstancePowerAction},
+    services::instances::{InstanceActionError, InstancePowerAction, ResourcePatch},
 };
 
 use crate::{res_codes, res_type::ResType};
@@ -22,6 +22,25 @@ pub async fn instance_details(
         Err(error) => error_response(&id, error),
     };
     ([(CACHE_CONTROL, "no-store")], response).into_response()
+}
+
+pub async fn update_resources(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    body: Result<axum::Json<ResourcePatch>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Ok(axum::Json(patch)) = body else {
+        return error_response(
+            &id,
+            InstanceActionError::InvalidInput(
+                "Provide only cpu, memory_mib and disk_mib as positive JSON integers",
+            ),
+        );
+    };
+    action_response(
+        &id,
+        state.services.instances.update_resources(&id, patch).await,
+    )
 }
 
 pub async fn start_instance(
@@ -75,6 +94,7 @@ pub(super) fn error_response(id: &str, error: InstanceActionError) -> Response {
         InstanceActionError::Pleccative | InstanceActionError::Installing => {
             (res_codes::OPERATION_IN_PROGRESS, StatusCode::CONFLICT)
         }
+        InstanceActionError::ResourceConflict(_) => (res_codes::CONFLICT, StatusCode::CONFLICT),
         InstanceActionError::Running | InstanceActionError::NotRunning => {
             (res_codes::INVALID_STATE, StatusCode::CONFLICT)
         }

@@ -103,7 +103,7 @@ def wait(check, timeout=45):
     raise AssertionError('Condition timed out')
 
 
-def test(binary, scenario=None):
+def test(binary, scenario=None, default_bridge=""):
     pool = f'vnode-console-test-{secrets.token_hex(4)}'
     token = secrets.token_hex(32)
     instances = []
@@ -111,7 +111,7 @@ def test(binary, scenario=None):
         reservation.bind(('127.0.0.1', 0))
         port = reservation.getsockname()[1]
         reservation.close()
-        env = dict(os.environ, API_HOST=f'127.0.0.1:{port}', API_TOKEN=token, DB_DSN=f'{tmp}/db.sqlite', DB_DRIVER='turso',
+        env = dict(os.environ, VNODE_DEFAULT_BRIDGE=default_bridge, API_HOST=f'127.0.0.1:{port}', API_TOKEN=token, DB_DSN=f'{tmp}/db.sqlite', DB_DRIVER='turso',
                    INCUS_SOCKET_PATH='/var/lib/incus/unix.socket', INCUS_STORAGE_POOL=pool, INCUS_STORAGE_DRIVER='dir',
                    INCUS_STORAGE_SOURCE=f'{tmp}/pool', RUST_LOG='info', VNODE_DOCTOR='true')
         for name in ('VNODE_AGENT_SHA256', 'VNODE_AGENT_PATH', 'INCUS_STORAGE_DIR_QUOTA_SIZE_GIB', 'INCUS_STORAGE_LVM_THIN'):
@@ -147,14 +147,14 @@ def test(binary, scenario=None):
             nonlocal process
             with log_path.open('ab') as log:
                 process = subprocess.Popen([binary], cwd=tmp, env=env, stdout=log, stderr=log)
-            wait(ready, 15)
+            wait(ready, 75)
 
         def stop():
             if process and process.poll() is None:
                 process.terminate()
                 process.wait(timeout=10)
 
-        def instance(provisioning=None, networking=None, kind="container", config=None, disk_size=None):
+        def instance(provisioning=None, networking=None, kind="container", config=None, disk_size=None, on_created=None):
             request = {
                 'name': 'console smoke test', 'type': kind, 'start': False,
                 'devices': {'eth0': {'type': 'none'}},
@@ -174,6 +174,8 @@ def test(binary, scenario=None):
             identifier = managed['id']
             guest = f'vnode-{identifier}'
             instances.append(guest)
+            if on_created:
+                on_created()
             route = f'/v1/instances/{identifier}'
             if provisioning is not None:
                 assert managed['provisioning_url'] == route + '/provisioning'

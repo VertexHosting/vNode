@@ -82,7 +82,7 @@ impl IncusClient {
         description: &str,
         config: &BTreeMap<String, String>,
     ) -> Result<(), InstanceRequestError> {
-        self.network_mutation(
+        self.apply_mutation(
             self.client
                 .post(format!("{BASE_URL}/networks"))
                 .json(&json!({
@@ -99,7 +99,7 @@ impl IncusClient {
         description: &str,
         config: &BTreeMap<String, String>,
     ) -> Result<(), InstanceRequestError> {
-        self.network_mutation(
+        self.apply_mutation(
             self.client
                 .put(endpoint("networks", name))
                 .header(header::IF_MATCH, etag)
@@ -109,7 +109,7 @@ impl IncusClient {
     }
 
     pub async fn delete_bridge(&self, name: &str, etag: &str) -> Result<(), InstanceRequestError> {
-        self.network_mutation(
+        self.apply_mutation(
             self.client
                 .delete(endpoint("networks", name))
                 .header(header::IF_MATCH, etag),
@@ -163,7 +163,7 @@ impl IncusClient {
         marker: &str,
         destinations: &str,
     ) -> Result<(), InstanceRequestError> {
-        self.network_mutation(
+        self.apply_mutation(
             self.client
                 .post(format!("{BASE_URL}/network-acls"))
                 .json(&json!({
@@ -180,7 +180,7 @@ impl IncusClient {
     }
 
     pub async fn delete_acl(&self, name: &str) -> Result<(), InstanceRequestError> {
-        self.network_mutation(self.client.delete(endpoint("network-acls", name)))
+        self.apply_mutation(self.client.delete(endpoint("network-acls", name)))
             .await
     }
 
@@ -224,7 +224,7 @@ impl IncusClient {
             )
         });
         fields.insert("devices".into(), json!(devices));
-        self.network_mutation(
+        self.apply_mutation(
             self.client
                 .put(url)
                 .header(header::IF_MATCH, etag)
@@ -233,7 +233,10 @@ impl IncusClient {
         .await
     }
 
-    async fn network_mutation(&self, request: RequestBuilder) -> Result<(), InstanceRequestError> {
+    pub(crate) async fn apply_mutation(
+        &self,
+        request: RequestBuilder,
+    ) -> Result<(), InstanceRequestError> {
         let response = response(request).await?;
         if response.status() == StatusCode::NO_CONTENT {
             return Ok(());

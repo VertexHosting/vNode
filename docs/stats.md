@@ -61,7 +61,7 @@ Provisioning subtracts known limits from logical CPUs, RAM and pool size, floori
 | `cpu_usage_ns_total`, `cpu_percent` | Cumulative CPU nanoseconds and CPU time delta divided by elapsed time, multiplied by 100. One fully used logical core is 100%, so a guest can exceed 100% |
 | `memory_used_bytes`, `memory_limit_bytes` | Incus state memory usage and expanded limits.memory. Percentage limits use host total RAM |
 | `disk_pool`, `disk_limit_bytes` | Root device pool and explicit expanded size. Implicit driver defaults are omitted |
-| `disk_used_bytes` | Incus root disk usage when available, falling back to guest root filesystem size minus free space. Filesystem usage and physical pool consumption may differ |
+| `disk_used_bytes` | Incus root disk usage. If that reading is missing or a running VM reports zero, vNode falls back to root filesystem size minus free space. A zero reading for a container is preserved. Filesystem usage and physical pool consumption may differ |
 | `disk_io` | Per-device `read_bytes_total` and `written_bytes_total` cumulative block I/O. Avoid adding partitions to their parent disks |
 | `network` | Traffic by guest interface, including loopback |
 

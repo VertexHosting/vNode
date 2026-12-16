@@ -153,8 +153,11 @@ impl Instance {
                 .collect()
         });
         if let Some(disk) = disk {
+            // Incus can report zero for a VM disk even when the guest filesystem has data.
+            let is_vm = stats.kind.as_deref() == Some("virtual-machine");
             stats.disk_used_bytes = stats
                 .disk_used_bytes
+                .filter(|&used| !is_vm || used != 0)
                 .or_else(|| disk.root_size?.checked_sub(disk.root_free?));
             if !disk.devices.is_empty() {
                 stats.disk_io = Some(disk.devices.clone());

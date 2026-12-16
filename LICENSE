@@ -1,0 +1,68 @@
+Vertex Source-Available License
+Version 1.0
+
+Copyright (c) 2026 Adrian (the "Licensor")
+All rights reserved.
+
+1. Scope
+
+This license covers the source code, compiled software, documentation and
+assets distributed with this license, to the extent that the Licensor
+owns or controls the relevant rights. Together these are the "Materials".
+Third-party components and separately licensed files remain subject to
+their own licenses.
+
+2. Read-only access
+
+The Licensor grants you permission to read and inspect the Materials as
+published and to make only the incidental copies needed to display them.
+This is the only permission granted by this license. Section 5 preserves
+rights you have independently.
+
+3. Other uses require prior written permission
+
+For any other use that requires authorization, you must first obtain
+the Licensor's express written permission. This applies to personal,
+educational, noncommercial and commercial uses alike. In particular,
+this license gives you no permission to do any of the following.
+
+    - Download, clone, copy, modify, translate, port or create derivative
+      works from any part of the Materials.
+    - Build, install, test, run, deploy or host the software, even privately.
+    - Publish, distribute, sell, rent, sublicense or rebrand the Materials
+      or incorporate them into another product or service.
+
+Permission applies only to the recipient, Materials and uses expressly
+identified in the written grant. You may transfer or sublicense permission
+only if the grant expressly allows it. Public access, installation
+instructions, downloadable builds, attribution and silence do not imply
+permission. This license grants no trademark rights.
+
+4. Commercial use
+
+Commercial use of the Materials beyond section 2 requires a separate
+written agreement with the Licensor expressly authorizing that use in
+advance. This includes using the software to run a hosting business,
+offer managed services or deliver a paid product or service, even if
+customers never receive a copy and there is no separate charge for the
+software.
+
+Any fees, royalties or revenue share must be agreed in writing. Offering
+or sending payment alone does not grant permission.
+
+5. Independent rights
+
+This license does not restrict uses permitted by applicable law without
+authorization or rights granted independently under another valid license
+or agreement. This includes rights granted through a hosting platform's
+terms, such as viewing and forking a public repository on GitHub within
+the scope of GitHub's Terms of Service.
+
+6. Disclaimer
+
+To the extent permitted by applicable law, the Materials are provided
+"as is", without express or implied warranties, and the Licensor disclaims
+liability for damages arising from their use.
+
+For permission, email adrian@adr-ian.dev with your name or organization,
+the project and version, and how you intend to use it.

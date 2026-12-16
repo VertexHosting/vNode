@@ -1,5 +1,11 @@
 # vNode
 
+[Join the Vertex Discord](https://discord.gg/F3jstWeYyK)
+
+> **Source available for inspection only.** Under the [license](LICENSE),
+> you need the licensor's prior written permission to build, run, modify or
+> redistribute this project. Commercial use requires a separate written agreement.
+
 vNode is a Rust service that lets a hosting panel manage Incus containers and virtual machines on a single Linux host. The panel chooses where to run a workload and who can access it. vNode handles provisioning, networking, files and live consoles on that host.
 
 [API reference](docs/api.md) · [Blueprints](docs/blueprints.md) · [Networking](docs/networking.md) · [Consoles](docs/consoles.md) · [Files](docs/files.md) · [Monitoring](docs/stats.md)

@@ -18,6 +18,12 @@ curl -fsSL https://vnode.vertexapp.net/installer | bash
 
 Run in an interactive terminal on a Linux systemd host (amd64 or arm64). The installer downloads the latest stable release, verifies its SHA-256 checksum and asks before installing Incus or changing the vNode service. It prints the installed paths and service commands when done.
 
+For the [rolling nightly](https://github.com/VertexHosting/vNode/releases/tag/nightly), use the installer attached to that prerelease. It downloads the latest successful main build without a GitHub login. The stable installer remains the default.
+
+```bash
+curl -fsSL https://github.com/VertexHosting/vNode/releases/download/nightly/install.sh | bash
+```
+
 **Private releases** require [GitHub CLI](https://cli.github.com/) access to the release repository. Run `gh auth login` as your normal user first. The same command works without a GitHub login once releases are public.
 
 Builds target Ubuntu 24.04 and compatible glibc systems. If Incus is missing, the installer offers the version available from your configured APT repositories. On other distributions [install Incus](https://linuxcontainers.org/incus/docs/main/installing/) first. Existing Incus installations are left alone.

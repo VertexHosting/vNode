@@ -104,3 +104,54 @@ jobs:
           gh release create "$TAG" --repo "$REPO" "${flags[@]}" --latest \
             --title "vNode $TAG" --notes "Linux amd64 and arm64. Each archive contains vnode and vnode-agent." \
             dist/install.sh dist/SHA256SUMS dist/vnode-linux-{amd64,arm64}.tar.gz
+
+  nightly:
+    name: Publish rolling nightly
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-nightly
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: vnode-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Publish both architectures from the same commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          for arch in amd64 arm64; do
+            test -s "vnode-linux-$arch.tar.gz"
+          done
+          sed "s/^version=.*/version='nightly'/" ../install.sh > install.sh
+          bash -n install.sh
+          sha256sum vnode-linux-{amd64,arm64}.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+          repo="$GITHUB_REPOSITORY"
+          title="vNode nightly"
+          notes="Development build of $GITHUB_SHA for Linux amd64 and arm64. [Build log]($GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID)"
+          if gh release view nightly -R "$repo" >/dev/null 2>&1; then
+            # A slower run or a rerun of an old commit must not roll back a newer build.
+            status=$(gh api "repos/$repo/compare/nightly...$GITHUB_SHA" --jq .status)
+            if [[ $status == behind || $status == diverged ]]; then
+              echo "Skipping an older or unrelated build."
+              exit 0
+            fi
+            gh release upload nightly -R "$repo" --clobber ./*
+            gh api --method PATCH "repos/$repo/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true --silent
+            gh release edit nightly -R "$repo" --title "$title" --notes "$notes" --prerelease --latest=false
+          else
+            gh release create nightly -R "$repo" --target "$GITHUB_SHA" --title "$title" \
+              --notes "$notes" --prerelease --latest=false ./*
+          fi

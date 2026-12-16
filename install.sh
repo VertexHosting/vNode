@@ -23,7 +23,9 @@ fetch() {
             fail "Could not reach GitHub while downloading $file."
         case $code in
             200) return ;;
-            403|404) private=true ;;
+            403|404)
+                [[ $version != nightly ]] || fail "No public nightly available for $file yet. Retry after the main build finishes."
+                private=true ;;
             *) fail "GitHub returned HTTP $code for $file." ;;
         esac
     fi
@@ -57,7 +59,14 @@ prepare_incus() {
 }
 
 main() {
-    if [[ ${1:-} == --private ]]; then private=true; shift; fi
+    while (( $# )); do
+        case $1 in
+            --private) private=true ;;
+            --nightly) version=nightly ;;
+            *) break ;;
+        esac
+        shift
+    done
     local unattended=false
     if (( $# )); then unattended=true; fi
     [[ $(uname -s) == Linux ]] || fail 'vNode needs Linux.'

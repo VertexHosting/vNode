@@ -7,7 +7,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The [workflow](../.github/workflows/build.yml) builds native amd64 and arm64 archives on Ubuntu 24.04. Each contains `vnode` and `vnode-agent`. Only a tag push publishes a release. Branch builds are available as Actions artifacts for seven days. The publish job marks the tagged version latest, so only tag versions you intend to distribute as stable.
+The [workflow](../.github/workflows/build.yml) builds native amd64 and arm64 archives on Ubuntu 24.04. Each contains `vnode` and `vnode-agent`. After both architectures build on a push to main, the workflow refreshes a single public `nightly` prerelease in the source repository. The tag follows the published commit. It includes both archives, SHA256SUMS and a nightly installer. Use `bash install.sh --nightly` from a checkout to try it. Pull requests and manual builds only produce temporary Actions artifacts.
+
+A version tag publishes a stable release. The optional distribution repository settings below apply to stable releases. The publish job marks the tagged version latest, so only tag versions you intend to distribute as stable.
 
 ## Release access
 

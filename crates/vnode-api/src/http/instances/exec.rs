@@ -22,6 +22,9 @@ use crate::{res_codes, res_type::ResType};
 #[derive(Deserialize)]
 pub struct ExecRequest {
     command: Vec<String>,
+    #[serde(default)]
+    stdin: String,
+    timeout_seconds: Option<u16>,
 }
 
 pub async fn execute_instance(
@@ -32,7 +35,12 @@ pub async fn execute_instance(
     let response = match state
         .services
         .instances
-        .execute(&id, &request.command)
+        .execute(
+            &id,
+            &request.command,
+            &request.stdin,
+            request.timeout_seconds,
+        )
         .await
     {
         Ok(output) => ResType::new(res_codes::OK, StatusCode::OK, Some(output)).into_response(),

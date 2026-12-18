@@ -10,7 +10,7 @@ All routes below are under `/v1` and require `Authorization: Bearer <token>` on 
 - A client text frame of `{"type":"resize","cols":100,"rows":40}` resizes the terminal. Valid sizes are 1–1000 in each dimension.
 - Closing the connection closes the Incus control and data sockets. Incus cleans up that shell session.
 
-`POST /instances/{id}/exec` remains available for a noninteractive command with captured stdout, stderr and exit code. `/instances/{id}/logs` remains available for following a regular guest log file.
+`POST /instances/{id}/exec` runs a noninteractive command with captured stdout, stderr, exit code and a truncation flag. Send `command` as a string array (64 KiB total). Optional `stdin` supplies up to 512 KiB of UTF-8 text. The entire JSON body must fit in 2 MiB. Optional `timeout_seconds` bounds the wait for a result (1–310 seconds, default 30). A timeout does not guarantee that the guest undid any changes. `/instances/{id}/logs` follows a regular guest log file.
 
 ## Managed applications
 

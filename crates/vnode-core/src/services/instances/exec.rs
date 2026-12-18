@@ -7,7 +7,8 @@ use super::{InstanceActionError, InstanceService};
 
 pub use vnode_incus::{ExecOutput, ExecSession, InteractiveSession};
 
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+const COMMAND_TIMEOUT: u16 = 30;
+const MAX_STDIN: usize = 512 * 1024;
 const OUTPUT_LIMIT: usize = 1024 * 1024;
 
 #[derive(Serialize)]
@@ -23,17 +24,33 @@ impl InstanceService {
         &self,
         id: &str,
         command: &[String],
+        stdin: &str,
+        timeout_seconds: Option<u16>,
     ) -> Result<CommandOutput, InstanceActionError> {
         if command.first().is_none_or(String::is_empty)
             || command.iter().any(|arg| arg.contains('\0'))
+            || command.iter().map(|arg| arg.len() + 1).sum::<usize>() > 64 * 1024
         {
             return Err(InstanceActionError::InvalidInput(
-                "Provide a command as an argument array with a nonempty executable",
+                "Provide a command up to 64 KiB with a nonempty executable",
+            ));
+        }
+
+        if stdin.len() > MAX_STDIN {
+            return Err(InstanceActionError::InvalidInput(
+                "Exec input exceeds 512 KiB",
+            ));
+        }
+        let seconds = timeout_seconds.unwrap_or(COMMAND_TIMEOUT);
+        if !(1..=310).contains(&seconds) {
+            return Err(InstanceActionError::InvalidInput(
+                "Exec timeout must be between 1 and 310 seconds",
             ));
         }
 
         let name = self.running_target(id).await?;
-        self.collect_exec(&name, command, &[], COMMAND_TIMEOUT)
+        let limit = Duration::from_secs(u64::from(seconds));
+        self.collect_exec(&name, command, stdin.as_bytes(), limit)
             .await
     }
 

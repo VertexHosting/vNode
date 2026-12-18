@@ -60,7 +60,7 @@ fn instance_routes() -> Router<Arc<AppState>> {
         .route("/{id}/stop", post(instances::stop_instance))
         .route(
             "/{id}/exec",
-            post(instances::execute_instance).layer(DefaultBodyLimit::max(64 * 1024)),
+            post(instances::execute_instance).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
         )
         .route("/{id}/logs", get(instances::instance_logs))
         .route("/{id}/terminal", get(instances::instance_terminal))

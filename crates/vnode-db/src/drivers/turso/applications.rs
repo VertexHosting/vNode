@@ -33,6 +33,31 @@ impl ApplicationRepository for TursoApplicationRepository {
         Ok(())
     }
 
+    async fn save_provisioned(
+        &self,
+        instance: &str,
+        records: &[ApplicationRecord],
+    ) -> Result<(), DbError> {
+        let mut db = self.0.lock().await;
+        let tx = db.transaction().await.map_err(query_error)?;
+        for record in records {
+            let changed = tx
+                .execute(
+                    "INSERT INTO applications (id, instance_id, config) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(id) DO UPDATE SET config = excluded.config
+                 WHERE applications.instance_id = excluded.instance_id",
+                    [record.id.as_str(), instance, record.config.as_str()],
+                )
+                .await
+                .map_err(query_error)?;
+            if changed != 1 {
+                return Err(DbError::Conflict);
+            }
+        }
+        tx.commit().await.map_err(query_error)?;
+        Ok(())
+    }
+
     async fn list(&self, instance: &str) -> Result<Vec<ApplicationRecord>, DbError> {
         let db = self.0.lock().await;
         let mut rows = db

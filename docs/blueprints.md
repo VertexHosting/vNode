@@ -13,9 +13,17 @@ Read the [Minecraft EULA](https://www.minecraft.net/eula) before explicitly addi
 
 ## Guest accounts
 
-Set `user` and optionally `group` under `[application]`. The example creates the minecraft account during installation and runs Java as minecraft. Only the application drops privileges. Installation scripts remain trusted guest-root code. The resolver preserves the account names in JSON.
+Set `user` and optionally `group` on each application. The example creates the minecraft account during installation and runs Java as minecraft. Only the application drops privileges. Installation scripts remain trusted guest-root code. The resolver preserves the account names in JSON.
 
 Rebuild Studio and the vNode and agent binaries together. Earlier development builds share these version numbers but cannot interpret the new fields. Update existing guest agents via `POST /v1/instances/{id}/agent/update` and resolve the new package again. Reusing an old JSON payload retains its old identity.
+
+## Multiple applications
+
+A package can supply one shared installer and up to 32 managed applications. Resolve a package with `[[applications]]` to get an `applications` array. Each entry has a stable `key`, an optional `depends_on` list and its own process configuration. The single `application` object remains supported by itself.
+
+vNode saves the configurations together after setup. It requests automatic starts in dependency order. A successful start request means the process is starting or running. A database client still needs to wait for its database to accept connections. Manual starts, guest reboots and individual restarts do not replay this order.
+
+Use `GET /v1/instances/{id}/applications` for the full list and consoles. The provisioning response's `application_id` only identifies the reserved `main` app when present. Its ID equals the instance ID. For other keys use `vertex_blueprint::application_id(instance_id, key)`. This mapping is scoped to the instance and independent of the blueprint name, version and display names.
 
 ## vNode provisioning API
 
@@ -69,7 +77,7 @@ vNode validates up to 64 assets, 4 MiB per asset and 8 MiB total decoded, a scri
 
 The node stores only the latest resolved instructions and attempt in its local database. Stored instructions include the script, variables and assets. Progress updates are stored separately from this payload. Removing or updating the original package in the panel has no effect on a provisioned instance. Pin any dependencies downloaded by an installer if repeatability matters.
 
-Reinstall is in place. It starts the existing guest if needed and gracefully stops its previously provisioned app. It does not erase the guest filesystem, take snapshots or delete customer files. The app ID remains stable across attempts. A replacement with no application leaves the previous app registered and stopped. Failed installs can leave partial changes and the app stopped. Use idempotent scripts, especially for files and commands which may already exist. vNode has no destructive rebuild option on this route.
+Reinstall is in place. It starts the existing guest if needed and stops matching applications in reverse launch order. Apps missing from a replacement package stay registered and untouched, except that an installer-only replacement still stops the reserved main app. It does not erase the guest filesystem, take snapshots or delete customer files. Keep keys stable to update the same applications on retries. A failed installer can leave partial file changes and stopped apps. A startup failure stops the sequence and leaves previously started apps running. Use idempotent scripts, especially for files and commands which may already exist. vNode has no destructive rebuild option on this route.
 
 Queued jobs survive a vNode restart. Running jobs are marked interrupted on startup and require an explicit retry. The guest timeout and guest lock bound script execution and prevent another installer from running alongside it. The node cleans up its unique staging directory on normal completion or error. If it loses contact, interrupted staging under /run may last until the guest reboots. Run one vNode daemon per node database.
 

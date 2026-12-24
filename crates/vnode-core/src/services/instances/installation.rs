@@ -209,13 +209,49 @@ impl InstanceService {
         }
 
         self.install_stage(id, job, "waiting_for_guest").await?;
-        let previous = self
+        let applications = instructions
+            .ordered_applications()
+            .map_err(|error| error.to_string())?;
+        let network_environment = self
+            .networking
+            .environment(id)
+            .await
+            .map_err(|_| "Could not read the applied networking allocations")?;
+        let existing = self
             .db
             .applications
-            .get(id, id)
+            .list(id)
             .await
-            .map_err(|_| "Could not read the managed application")?;
-        let needs_systemd = previous.is_some() || instructions.application.is_some();
+            .map_err(|_| "Could not read managed applications")?;
+        let mut records = Vec::new();
+        let mut startup = Vec::new();
+        for application in applications {
+            let app_id = application.id(id);
+            let mut config = app_config(application);
+            // Allocation variables only belong to the running process.
+            records.push(
+                encode(&app_id, &config).map_err(|_| "Could not encode the managed application")?,
+            );
+            if application.start_automatically {
+                config.environment.extend(network_environment.clone());
+                config
+                    .validate()
+                    .map_err(|error| format!("{}: {error}", application.name))?;
+                startup.push((app_id, config));
+            }
+        }
+        let mut stop_ids = Vec::new();
+        // Stop dependents first. A reinstall only touches keys declared by this package.
+        for record in records.iter().rev() {
+            if existing.iter().any(|app| app.id == record.id) {
+                stop_ids.push(record.id.clone());
+            }
+        }
+        // Preserve the original installer-only behavior for the reserved primary slot.
+        if records.is_empty() && existing.iter().any(|app| app.id == id) {
+            stop_ids.push(id.to_owned());
+        }
+        let needs_systemd = !stop_ids.is_empty() || !records.is_empty();
         let ready_command = if needs_systemd {
             strings(&[
                 "/bin/sh",
@@ -241,22 +277,18 @@ impl InstanceService {
         .map_err(|_| "Guest command execution or systemd did not become ready")?;
         self.apply_profile_mtu(&details).await;
 
-        if previous.is_some() {
+        if !stop_ids.is_empty() {
             self.install_stage(id, job, "stopping_application").await?;
             // A missing agent can be reinstalled. An unhealthy agent requires explicit repair.
             self.ensure_agent(&name)
                 .await
                 .map_err(|_| "Could not ensure the agent before stopping the application")?;
-            self.agent_rpc(&name, Request::Stop { id: id.into() })
-                .await
-                .map_err(|_| "Could not stop the managed application")?;
+            for app_id in stop_ids {
+                self.agent_rpc(&name, Request::Stop { id: app_id })
+                    .await
+                    .map_err(|_| "Could not stop a managed application")?;
+            }
         }
-
-        let network_environment = self
-            .networking
-            .environment(id)
-            .await
-            .map_err(|_| "Could not read the applied networking allocations")?;
 
         if let Some(config) = &instructions.installation {
             self.install_stage(id, job, "transferring_assets").await?;
@@ -275,40 +307,27 @@ impl InstanceService {
             result?;
         }
 
-        if let Some(application) = &instructions.application {
+        if !records.is_empty() {
             self.install_stage(id, job, "configuring_agent").await?;
             self.ensure_agent(&name)
                 .await
                 .map_err(|_| "Could not install or verify vnode-agent")?;
             self.install_stage(id, job, "registering_application")
                 .await?;
-            let config = app_config(application);
-            let record =
-                encode(id, &config).map_err(|_| "Could not encode the managed application")?;
-            // The instance ID is reserved for its provisioned application, including retries.
-            if previous.is_some() {
-                self.db.applications.update(id, &record).await
-            } else {
-                self.db.applications.create(id, &record).await
-            }
-            .map_err(|_| "Could not save the managed application")?;
-            if application.start_automatically {
-                self.install_stage(id, job, "starting_application").await?;
-                let mut config = config;
-                config.environment.extend(network_environment);
-                config.validate().map_err(|error| error.to_owned())?;
-                let status = self
-                    .agent_rpc(
-                        &name,
-                        Request::Start {
-                            id: id.into(),
-                            config,
-                        },
-                    )
-                    .await
-                    .map_err(|_| "Could not start the managed application. Check the guest account, group and permissions")?;
+            self.db
+                .applications
+                .save_provisioned(id, &records)
+                .await
+                .map_err(|_| "Could not save managed applications")?;
+        }
+        if !startup.is_empty() {
+            self.install_stage(id, job, "starting_application").await?;
+            for (app_id, config) in startup {
+                let app_name = config.name.clone();
+                let status = self.agent_rpc(&name, Request::Start { id: app_id, config }).await
+                    .map_err(|_| format!("Could not start {app_name}. Check the guest account, group and permissions"))?;
                 if !matches!(status.state.as_str(), "starting" | "running") {
-                    return Err("The managed application exited during startup".into());
+                    return Err(format!("{app_name} exited during startup"));
                 }
             }
         }
@@ -496,7 +515,7 @@ pub(super) fn serialize(config: &Instructions) -> Result<InstallConfig, Installa
     config
         .validate()
         .map_err(|error| InstallationError::Invalid(error.to_string()))?;
-    if let Some(application) = &config.application {
+    for application in config.application.iter().chain(&config.applications) {
         app_config(application)
             .validate()
             .map_err(|error| InstallationError::Invalid(error.into()))?;

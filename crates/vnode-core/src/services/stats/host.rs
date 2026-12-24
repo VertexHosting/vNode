@@ -13,12 +13,42 @@ pub struct Host {
     pub memory: Value,
     pub storage: Value,
     pub uptime_seconds: Option<u64>,
+    pub load: Option<Load>,
     pub load_average: Option<[f64; 3]>,
     pub network: Option<BTreeMap<String, Traffic>>,
     pub instances: Value,
     pub provisioning: Value,
     #[serde(skip)]
     ticks: Option<(u64, u64)>,
+    #[serde(skip)]
+    sustained_cpu: Option<f64>,
+}
+
+#[derive(Serialize)]
+pub struct Load {
+    score: u8,
+    cpu: u8,
+    memory: u8,
+    disk: u8,
+}
+
+impl Load {
+    fn new(cpu: f64, memory: f64, disk: f64) -> Self {
+        let highest = cpu.max(memory).max(disk);
+        let average = (cpu + memory + disk) / 3.0;
+        Self {
+            score: (highest * 0.7 + average * 0.3).round() as u8,
+            cpu: cpu.round() as u8,
+            memory: memory.round() as u8,
+            disk: disk.round() as u8,
+        }
+    }
+}
+
+// Remaining capacity already accounts for both usage and guest limits.
+fn pressure(total: Option<u64>, remaining: Option<u64>) -> Option<f64> {
+    let total = total.filter(|n| *n > 0)?;
+    Some(100.0 * total.saturating_sub(remaining?) as f64 / total as f64)
 }
 
 fn read(file: &str) -> String {
@@ -108,6 +138,11 @@ impl Local {
             let busy = elapsed.checked_sub(idle.checked_sub(old_idle)?)?;
             (elapsed > 0).then_some(100. * busy as f64 / elapsed as f64)
         });
+        // Sampling slows down when idle. Weight by elapsed time, not sample count.
+        let sustained_cpu = percent.map(|current| {
+            let last = previous.and_then(|h| h.sustained_cpu).unwrap_or(current);
+            current + (last - current) * (-seconds / 60.0).exp()
+        });
         let load = read("/proc/loadavg");
         let mut numbers = load.split_whitespace().take(3).map(str::parse::<f64>);
         let load_average = (|| {
@@ -123,6 +158,7 @@ impl Local {
             logical,
             host: Host {
                 ticks: current,
+                sustained_cpu,
                 cpu: json!({"model":model,"architecture":std::env::consts::ARCH,"physical_cores":(!physical.is_empty()).then_some(physical.len()),"logical_cores":logical,"utilization_percent":percent}),
                 memory: json!({"total_bytes":total,"available_bytes":available,"used_bytes":used}),
                 network: traffic(previous, seconds),
@@ -181,12 +217,31 @@ impl Local {
                 "usage":{"cpu_cores":(measured[0]>0).then_some(used_cpu),"memory_bytes":(measured[1]>0).then_some(used_memory),"disk_bytes":(measured[2]>0).then_some(used_disk)},
                 "measured":{"cpu":measured[0],"memory":measured[1],"disk":measured[2]}
             });
+            let cpu_left = self.logical.map(|n| n.saturating_sub(cpu));
+            let memory_left = headroom(self.total, self.available, memory);
+            let disk_left = headroom(capacity, free, disk);
+            let complete = missing == [0; 3];
             self.host.provisioning = json!({
-                "cpu_cores":self.logical.map(|n|n.saturating_sub(cpu)),
-                "memory_bytes":headroom(self.total,self.available,memory),
-                "disk_bytes":headroom(capacity,free,disk),
-                "limits_complete":missing==[0;3]
+                "cpu_cores": cpu_left,
+                "memory_bytes": memory_left,
+                "disk_bytes": disk_left,
+                "limits_complete": complete
             });
+            if complete
+                && unknown == 0
+                && let (Some(allocated_cpu), Some(sustained_cpu), Some(memory), Some(disk)) = (
+                    pressure(self.logical, cpu_left),
+                    self.host.sustained_cpu,
+                    pressure(self.total, memory_left),
+                    pressure(capacity, disk_left),
+                )
+            {
+                // Guests can share idle cores. Give unused CPU allocations a
+                // quarter of the weight of sustained usage when ranking nodes.
+                let idle_cpu = (allocated_cpu - sustained_cpu).max(0.0);
+                let cpu = sustained_cpu + 0.25 * idle_cpu;
+                self.host.load = Some(Load::new(cpu, memory, disk));
+            }
         }
         self.host
     }

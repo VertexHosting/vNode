@@ -52,6 +52,35 @@ Linux procfs describes the entire host, including non-vNode workloads. Instance 
 
 Provisioning subtracts known limits from logical CPUs, RAM and pool size, flooring at zero. RAM and disk estimates are also capped at currently available space. Treat this as a planning estimate. With `limits_complete=false`, unbounded or unknown guests can consume the apparent headroom. Even complete totals cannot guarantee placement. CPU pin conflicts, system overhead, overcommit, other projects, snapshots and simultaneous provisioning can affect availability.
 
+## vNode load
+
+`GET /v1/host/stats` and the live stream include a nullable `host.load` object.
+For example, a host with moderate CPU reservations and higher memory use might report
+
+```json
+{ "score": 55, "cpu": 40, "memory": 60, "disk": 30 }
+```
+
+All four numbers range from 0 to 100. Lower scores indicate more headroom.
+Configured limits include stopped guests. Allocation percentages are capped at 100%.
+
+- CPU uses an exponential moving average of host utilization with a 60-second
+  time constant. If the share of logical cores allocated to guests is higher,
+  add 25% of the difference. At 12% sustained usage and 100% allocation, CPU
+  contributes 34%. The provisioning estimate still subtracts the full core limits.
+- Memory and disk each use the higher of actual usage and allocated limits
+  as a percentage of host RAM and storage pool capacity, respectively.
+
+The score uses unrounded percentages and rounds the result of
+`0.7 × highest + 0.3 × average` to the nearest integer.
+
+The first sample needs a second CPU reading. Missing capacity, incomplete
+limits, missing inventory or unknown guest states also yield `load: null`.
+Keep these nodes out of automatic placement until a complete reading arrives.
+Check resource and network availability for the specific request before
+ranking nodes. A load score cannot reserve space or guarantee that a guest fits.
+The Linux `load_average` field is independent.
+
 ## Container and VM fields
 
 | Field | Meaning |

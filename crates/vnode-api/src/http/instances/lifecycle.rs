@@ -68,6 +68,20 @@ pub async fn stop_instance(State(state): State<Arc<AppState>>, Path(id): Path<St
     )
 }
 
+pub async fn force_stop_instance(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Response {
+    action_response(
+        &id,
+        state
+            .services
+            .instances
+            .change_power(&id, InstancePowerAction::ForceStop)
+            .await,
+    )
+}
+
 pub async fn delete_instance(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
@@ -93,6 +107,14 @@ pub(super) fn error_response(id: &str, error: InstanceActionError) -> Response {
         InstanceActionError::NotFound => (res_codes::NOT_FOUND, StatusCode::NOT_FOUND),
         InstanceActionError::Pleccative | InstanceActionError::Installing => {
             (res_codes::OPERATION_IN_PROGRESS, StatusCode::CONFLICT)
+        }
+        InstanceActionError::HasBackups => {
+            return ResType::new(
+                res_codes::CONFLICT,
+                StatusCode::CONFLICT,
+                Some(serde_json::json!({"message":error.to_string(),"reason":"backups_present"})),
+            )
+            .into_response();
         }
         InstanceActionError::ResourceConflict(_) => (res_codes::CONFLICT, StatusCode::CONFLICT),
         InstanceActionError::Running | InstanceActionError::NotRunning => {

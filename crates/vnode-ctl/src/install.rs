@@ -313,6 +313,7 @@ fn configuration(destination: &Path, opts: &Options) -> Result<String, CommandEr
         ("INCUS_SOCKET_PATH", socket.as_str()),
         ("INCUS_STORAGE_POOL", pool.as_str()),
         ("DB_DSN", database.as_str()),
+        ("VNODE_BACKUPS_DIR", "/var/lib/vnode/backups"),
         ("DB_DRIVER", "turso"),
         ("RUST_LOG", "info"),
     ] {

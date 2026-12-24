@@ -34,13 +34,16 @@ pub struct InstanceDetails {
 pub enum InstancePowerAction {
     Start,
     Stop,
+    // Both stop modes use the Incus "stop" action with different state options.
+    #[serde(rename = "stop")]
+    ForceStop,
 }
 
 impl InstancePowerAction {
     pub fn target_status(self) -> &'static str {
         match self {
             Self::Start => "Running",
-            Self::Stop => "Stopped",
+            Self::Stop | Self::ForceStop => "Stopped",
         }
     }
 }
@@ -248,10 +251,11 @@ impl IncusClient {
         url.path_segments_mut()
             .expect("Incus URL supports path segments")
             .push("state");
+        let force = matches!(action, InstancePowerAction::ForceStop);
         self.submit_and_wait(self.client.put(url).json(&ChangeState {
             action,
-            timeout: STOP_TIMEOUT,
-            force: false,
+            timeout: if force { 0 } else { STOP_TIMEOUT },
+            force,
         }))
         .await
     }
@@ -287,15 +291,9 @@ impl IncusClient {
         if details.status == "Stopped" {
             return self.delete_instance(name).await;
         }
-        let mut url = endpoint("instances", name);
-        url.path_segments_mut().unwrap().push("state");
         // Incus deletes an ephemeral instance as part of stopping it.
-        self.submit_and_wait(self.client.put(url).json(&ChangeState {
-            action: InstancePowerAction::Stop,
-            timeout: 0,
-            force: true,
-        }))
-        .await
+        self.change_instance_power(name, InstancePowerAction::ForceStop)
+            .await
     }
 
     pub async fn wait_for_operation(&self, id: &str) -> Result<Operation, InstanceRequestError> {

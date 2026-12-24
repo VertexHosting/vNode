@@ -32,6 +32,10 @@ Below, `I` means `/instances/{id}` and `A` means `I/applications/{app}`. WS mean
 | GET I, GET I/details | Creation status, or metadata and live Incus configuration. Use the nested instance status for power state |
 | PATCH I/resources | [Change CPU, memory and root disk limits](#resource-limits). Returns 204 |
 | POST I/start, POST I/stop, DELETE I | Empty body, 204 on success. Stop before deleting |
+| GET, POST I/backups | [List slots or start a file backup](backups.md). |
+| POST I/backups/slots, PUT or DELETE I/backups/slots/{slot} | Configure storage and size limits on empty slots. |
+| GET I/backups/{key}/download, POST I/backups/{key}/restore, DELETE I/backups/{key} | Stream an archive, restore to a fresh folder or free the slot. |
+| POST I/force-stop | Empty body. Force power off through Incus without waiting for the guest OS. Returns 204 on success, including when already stopped. Unsaved data can be lost and ephemeral guests are deleted on stop. |
 | GET I/provisioning, POST I/reinstall | [Blueprint installation](blueprints.md). Empty reinstall reuses instructions, or send `{"provisioning":{...}}` |
 | POST I/exec | `{"command":["id"]}` returns exit code, stdout, stderr and truncation flag |
 | WS I/terminal?cols=80&rows=24, WS I/logs?path=/var/log/example.log&lines=100 | Interactive shell and log tail. See [console frames](consoles.md) |

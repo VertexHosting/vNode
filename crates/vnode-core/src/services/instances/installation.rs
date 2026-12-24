@@ -85,6 +85,12 @@ impl InstanceService {
     ) -> Result<String, InstallationError> {
         let instructions = replacement.as_ref().map(serialize).transpose()?;
         let _guard = self.idle_installation(id).await?;
+        if self.db.backups.active(id).await? {
+            return Err(InstanceActionError::ResourceConflict(
+                "Wait for the backup or restore to finish before reinstalling",
+            )
+            .into());
+        }
         let record = self.record(id).await?;
         if !matches!(record.status, ProvisioningStatus::Ready) {
             return Err(InstallationError::Invalid(

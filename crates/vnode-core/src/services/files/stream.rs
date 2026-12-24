@@ -119,6 +119,18 @@ impl Transfer {
         Ok(self.limit)
     }
 
+    // Unlike a file download, the compressed size is unknown up front.
+    pub(crate) async fn archive_chunk(&mut self) -> Result<Option<Bytes>, Error> {
+        let chunk = self.output().await?;
+        if let Some(data) = &chunk {
+            if data.len() as u64 > self.limit - self.transferred {
+                return Err(Error::Limit);
+            }
+            self.transferred += data.len() as u64;
+        }
+        Ok(chunk)
+    }
+
     pub async fn read(&mut self) -> Result<Option<Bytes>, Error> {
         let data = if self.buffer.is_empty() {
             self.output().await?

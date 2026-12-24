@@ -11,7 +11,8 @@ pub mod stats;
 pub(crate) mod storage;
 
 pub struct Services {
-    pub files: files::FileService,
+    pub files: Arc<files::FileService>,
+    pub backups: Arc<instances::backups::BackupService>,
     pub stats: stats::StatsService,
     pub instances: Arc<InstanceService>,
     pub networking: Arc<networking::NetworkService>,
@@ -49,8 +50,12 @@ impl Services {
             env.incus_storage_pool.clone(),
             networking.clone(),
         ));
+        let files = Arc::new(files::FileService::new(instances.clone(), env)?);
+        let backups =
+            instances::backups::BackupService::new(instances.clone(), files.clone(), env).await?;
         Ok(Self {
-            files: files::FileService::new(instances.clone(), env)?,
+            files,
+            backups: Arc::new(backups),
             stats: stats::StatsService::new(incus, db, env),
             networking,
             instances,

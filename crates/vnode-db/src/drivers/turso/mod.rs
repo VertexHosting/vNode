@@ -5,6 +5,7 @@ use crate::{
 use turso::Builder;
 
 mod applications;
+mod backups;
 mod installations;
 pub mod instances;
 pub mod migrations;
@@ -46,6 +47,7 @@ pub async fn connect(dsn: &str) -> Result<Repository, DbError> {
 
     let instance_conn = std::sync::Arc::new(tokio::sync::Mutex::new(conn.clone()));
     Ok(Repository {
+        backups: Box::new(backups::TursoBackupRepository(instance_conn.clone())),
         instances: Box::new(TursoInstanceRepository::new(instance_conn.clone())),
         installations: Box::new(installations::TursoInstallationRepository(
             instance_conn.clone(),

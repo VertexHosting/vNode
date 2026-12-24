@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+async-trait = "0.1"
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
 dotenvy = "0.15.7"
@@ -11,7 +12,7 @@ envy = "0.4.2"
 tracing = "0.1.44"
 tracing-indicatif = "0.3.14"
 tempfile = "3.27.0"
-tokio = { version = "1", features = ["net", "time", "process"] }
+tokio = { version = "1", features = ["net", "time", "process", "fs", "io-util"] }
 libc = "0.2"
 vnode-db = { path = "../vnode-db" }
 vnode-incus = { path = "../vnode-incus" }
@@ -24,3 +25,4 @@ base64 = "0.22"
 ipnet = { version = "2", features = ["serde"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 bytes = "1"
+aws-sdk-s3 = { version = "1.155.0", default-features = false, features = ["default-https-client", "rt-tokio"] }

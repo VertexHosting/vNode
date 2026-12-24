@@ -24,6 +24,8 @@ pub enum InstanceActionError {
     Pleccative,
     #[error("An instance or installation operation is already in progress")]
     Installing,
+    #[error("Delete the instance backups first")]
+    HasBackups,
     #[error("Stop this instance before deleting it")]
     Running,
     #[error("The instance must be running")]
@@ -97,6 +99,9 @@ impl InstanceService {
         let _guard = self.idle_installation(id).await?;
         let _network = self.networking.guard().await;
         let name = self.action_target(id).await?;
+        if !self.db.backups.list(id).await?.is_empty() {
+            return Err(InstanceActionError::HasBackups);
+        }
         if let Some(details) = self.incus.instance_details(&name).await? {
             if matches!(details.status.as_str(), "Running" | "Frozen") {
                 return Err(InstanceActionError::Running);

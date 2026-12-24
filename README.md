@@ -71,6 +71,8 @@ Set environment variables directly or use a local `.env` file. Omit `API_TOKEN` 
 | `VNODE_NETWORK_TAKE_OWNERSHIP` | `false` (opt in to permanent management of the selected external bridge) |
 | `VNODE_PORT_LISTEN_ADDRESS` | IPv4 route source address |
 | `DB_DSN` | `db/vnode.db` |
+| `VNODE_BACKUPS_DIR` | `/var/lib/vnode/backups` ([backup slots and S3 setup](docs/backups.md)) |
+| `VNODE_BACKUPS_MAX_BYTES` | `10737418240` (10 GiB per job and maximum configurable slot size) |
 | `VNODE_STATS_INTERVAL_SECONDS` | `5` |
 
 If your Incus pool has a different name, set `INCUS_STORAGE_POOL` before running `doctor`. To create a new directory pool, also set `INCUS_STORAGE_SOURCE` to a dedicated absolute path.

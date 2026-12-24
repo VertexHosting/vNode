@@ -16,6 +16,26 @@ fn append(
     tar: &mut Builder<GzEncoder<&mut File>>,
     progress: &mut Progress,
 ) -> Result<()> {
+    entry(src, name, tar, progress)?;
+    if src.metadata()?.is_dir() {
+        for child in names(src)? {
+            append(
+                &mut node(src, &child)?,
+                &format!("{name}/{child}"),
+                tar,
+                progress,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn entry<W: Write>(
+    src: &mut File,
+    name: &str,
+    tar: &mut Builder<W>,
+    progress: &mut Progress,
+) -> Result<()> {
     check(name)?;
     let meta = src.metadata()?;
     let size = if meta.is_file() { meta.len() } else { 0 };
@@ -37,16 +57,6 @@ fn append(
         return Err(err(INVALID));
     }
     progress.report(false);
-    if meta.is_dir() {
-        for child in names(src)? {
-            append(
-                &mut node(src, &child)?,
-                &format!("{name}/{child}"),
-                tar,
-                progress,
-            )?;
-        }
-    }
     Ok(())
 }
 
@@ -59,7 +69,16 @@ pub fn extract(src: File, out: &File, progress: &mut Progress) -> Result<()> {
     if src.metadata()?.len() > budget {
         return Err(err(LIMIT));
     }
-    let decoded = GzDecoder::new(src.take(budget)).take(budget);
+    unpack(GzDecoder::new(src.take(budget)), out, progress, budget)
+}
+
+pub(super) fn unpack(
+    reader: impl Read,
+    out: &File,
+    progress: &mut Progress,
+    budget: u64,
+) -> Result<()> {
+    let decoded = reader.take(budget);
     let mut archive = Archive::new(decoded);
     let mut seen = HashSet::new();
     let mut created = 0;
@@ -97,7 +116,7 @@ pub fn extract(src: File, out: &File, progress: &mut Progress) -> Result<()> {
             parent = match mkdir(&parent, part) {
                 Ok(dir) => {
                     created += 1;
-                    if created > MAX_ITEMS {
+                    if created > progress.item_limit() {
                         return Err(err(LIMIT));
                     }
                     dir

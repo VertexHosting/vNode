@@ -7,6 +7,7 @@ use vnode_incus::IncusClient;
 
 mod agent;
 mod applications;
+pub mod backups;
 pub mod create;
 mod exec;
 mod installation;

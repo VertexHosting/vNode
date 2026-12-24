@@ -10,6 +10,14 @@ use vnode_db::DatabaseDriver;
 
 #[derive(Deserialize)]
 pub struct Env {
+    pub vnode_backups_dir: Option<String>,
+    pub vnode_backups_s3_bucket: Option<String>,
+    pub vnode_backups_s3_region: Option<String>,
+    pub vnode_backups_s3_endpoint: Option<String>,
+    pub vnode_backups_s3_access_key_id: Option<String>,
+    pub vnode_backups_s3_secret_access_key: Option<String>,
+    pub vnode_backups_s3_session_token: Option<String>,
+    pub vnode_backups_max_bytes: Option<std::num::NonZeroU64>,
     pub vnode_files_root: Option<String>,
     #[serde(default)]
     pub vnode_files_require_app: bool,

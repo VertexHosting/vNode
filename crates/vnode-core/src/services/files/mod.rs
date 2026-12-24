@@ -75,6 +75,10 @@ pub enum Action {
     Download,
     #[serde(skip)]
     Text,
+    #[serde(skip)]
+    Backup,
+    #[serde(skip)]
+    Restore,
 }
 
 impl Action {
@@ -95,6 +99,8 @@ impl Action {
             Self::Upload => "upload",
             Self::Download => "download",
             Self::Text => "text",
+            Self::Backup => "backup",
+            Self::Restore => "restore",
         }
     }
 }
@@ -125,7 +131,7 @@ pub struct Entry {
     modified_at: i64,
 }
 
-fn path(value: &str, allow_root: bool) -> Result<&str, Error> {
+pub(crate) fn path(value: &str, allow_root: bool) -> Result<&str, Error> {
     if value == "/" && allow_root {
         return Ok(".");
     }
@@ -202,19 +208,57 @@ impl FileService {
 
     pub async fn start(&self, id: &str, r: Request) -> Result<Transfer, Error> {
         let deadline = Instant::now() + self.timeout;
-        timeout_at(deadline, self.open(id, r, deadline))
+        timeout_at(deadline, self.open(id, r, deadline, None))
             .await
             .map_err(|_| Error::Timeout)?
     }
 
-    async fn open(&self, id: &str, r: Request, deadline: Instant) -> Result<Transfer, Error> {
+    // Only the backup service can use these worker operations. A normal file
+    // request cannot ask for the longer deadline or larger byte budget.
+    pub(crate) async fn archive(
+        &self,
+        id: &str,
+        application_id: Option<String>,
+        selection: Option<&str>,
+        destination: Option<&str>,
+        max: u64,
+    ) -> Result<Transfer, Error> {
+        let deadline = Instant::now() + Duration::from_secs(3600);
+        let request = Request {
+            action: if destination.is_some() {
+                Action::Restore
+            } else {
+                Action::Backup
+            },
+            path: destination.unwrap_or("/").into(),
+            application_id,
+            destination: None,
+            mode: None,
+            overwrite: false,
+            recursive: false,
+        };
+        timeout_at(
+            deadline,
+            self.open(id, request, deadline, Some((selection.unwrap_or(""), max))),
+        )
+        .await
+        .map_err(|_| Error::Timeout)?
+    }
+
+    async fn open(
+        &self,
+        id: &str,
+        r: Request,
+        deadline: Instant,
+        archive: Option<(&str, u64)>,
+    ) -> Result<Transfer, Error> {
         let permit = self
             .slots
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Busy)?;
         let action = r.action;
-        let source = path(&r.path, action == Action::List)?;
+        let source = path(&r.path, matches!(action, Action::List | Action::Backup))?;
         let destination = r
             .destination
             .as_deref()
@@ -269,7 +313,9 @@ impl FileService {
             })?;
         let root = self.scope(id, r.application_id.as_deref()).await?;
         let executable = format!("/.vnode-files-{}", uuid::Uuid::new_v4().simple());
-        let limit = if action == Action::Upload {
+        let limit = if let Some((_, max)) = archive {
+            max
+        } else if action == Action::Upload {
             self.upload_bytes
         } else {
             self.operation_bytes
@@ -279,7 +325,11 @@ impl FileService {
             action.name().into(),
             root,
             source.into(),
-            destination.unwrap_or("").into(),
+            archive
+                .map(|(selection, _)| selection)
+                .or(destination)
+                .unwrap_or("")
+                .into(),
             r.overwrite.to_string(),
             if r.mode.is_none() && matches!(action, Action::Upload | Action::Create) {
                 String::new()
@@ -312,11 +362,17 @@ impl FileService {
                 return Err(error.into());
             }
         };
-        if action != Action::Upload {
+        let input = matches!(action, Action::Upload | Action::Restore);
+        if !input {
             session.finish_input().await?;
         }
-        let mut transfer = Transfer::new(session, deadline, limit, permit);
-        if action == Action::Upload {
+        let wire_limit = if archive.is_some() {
+            limit.saturating_add(128 << 20)
+        } else {
+            limit
+        };
+        let mut transfer = Transfer::new(session, deadline, wire_limit, permit);
+        if input {
             transfer.ready().await?;
         }
         Ok(transfer)

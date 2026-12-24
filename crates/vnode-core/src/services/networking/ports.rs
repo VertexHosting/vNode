@@ -39,6 +39,19 @@ impl PortWindow {
         (self.start..=self.end).contains(&port)
     }
 
+    fn append(windows: &mut Vec<Self>, number: u16) {
+        if let Some(last) = windows.last_mut()
+            && last.end.checked_add(1) == Some(number)
+        {
+            last.end = number;
+        } else {
+            windows.push(Self {
+                start: number,
+                end: number,
+            });
+        }
+    }
+
     fn width(self) -> usize {
         usize::from(self.end) - usize::from(self.start) + 1
     }
@@ -58,6 +71,33 @@ pub struct PortPoolInput {
 
 pub(super) type PortPool = PortPoolInput;
 
+impl PortPoolInput {
+    fn contains(&self, port: u16) -> bool {
+        self.ports.iter().any(|range| range.contains(port))
+    }
+
+    fn covers(&self, address: IpAddr, protocol: PortProtocol, number: u16) -> bool {
+        self.listen_address == address && self.protocol == protocol && self.contains(number)
+    }
+
+    fn check_assigned_range(&self, public: PortWindow) -> Result<(), NetworkError> {
+        // Adjacent ranges can serve one forward. Check every port, including the middle.
+        for number in public.start..=public.end {
+            if !self.contains(number) {
+                return Err(NetworkError::conflict(format!(
+                    "Assigned port {number} must stay in the pool"
+                )));
+            }
+            if self.reserved.iter().any(|range| range.contains(number)) {
+                return Err(NetworkError::conflict(format!(
+                    "Assigned port {number} cannot be reserved"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortInput {
@@ -73,6 +113,18 @@ pub struct PortInput {
     pub target_address: Option<IpAddr>,
     #[serde(default = "one")]
     pub count: u16,
+}
+
+impl PortInput {
+    fn requested_range(&self) -> Result<Option<PortWindow>, NetworkError> {
+        let Some(start) = self.public_port else {
+            return Ok(None);
+        };
+        let end = start
+            .checked_add(self.count.saturating_sub(1))
+            .ok_or_else(|| NetworkError::invalid("Public port range exceeds 65535"))?;
+        Ok(Some(PortWindow { start, end }))
+    }
 }
 
 fn eth0() -> String {
@@ -101,6 +153,13 @@ pub struct PortPoolView {
     available: Vec<PortWindow>,
     available_count: usize,
     assigned: usize,
+    assigned_ports: Vec<PortWindow>,
+}
+
+#[derive(Default)]
+struct PortAvailability {
+    available: Vec<PortWindow>,
+    assigned: Vec<PortWindow>,
 }
 
 impl NetworkService {
@@ -187,11 +246,17 @@ impl NetworkService {
                 ));
             }
         }
-        let view = self.port_pool_view(pool.clone()).await?;
         let key = format!("port_pool:{}", pool.name);
+        let current = if replace {
+            Some(stored(&self.entry(&key, "Port pool").await?)?)
+        } else {
+            None
+        };
+        self.check_port_pool_change(current.as_ref(), Some(&pool))
+            .await?;
+
+        let view = self.port_pool_view(pool.clone()).await?;
         if replace {
-            self.entry(&key, "Port pool").await?;
-            self.require_port_pool_unused(&pool.name).await?;
             self.db
                 .networking
                 .update(&key, "applied", Some(&serde_json::to_string(&pool)?))
@@ -225,20 +290,88 @@ impl NetworkService {
         let entry = self
             .entry(&format!("port_pool:{name}"), "Port pool")
             .await?;
-        self.require_port_pool_unused(name).await?;
+        self.check_port_pool_change(Some(&stored(&entry)?), None)
+            .await?;
         self.db.networking.delete(&entry.id).await?;
         Ok(())
     }
 
-    async fn require_port_pool_unused(&self, name: &str) -> Result<(), NetworkError> {
-        for allocation in self.db.networking.entries(Some("port"), None).await? {
-            let item: Assignment = stored(&allocation)?;
-            if item
-                .port
-                .is_some_and(|port| port.pool.as_deref() == Some(name))
-            {
+    // Creation has no current pool, deletion has no replacement. The caller holds the
+    // networking lock until the pool write completes, just like assignment and release.
+    async fn check_port_pool_change(
+        &self,
+        current: Option<&PortPool>,
+        replacement: Option<&PortPool>,
+    ) -> Result<(), NetworkError> {
+        let name = current.map(|pool| pool.name.as_str());
+        let mut in_use = false;
+        for entry in self.db.networking.entries(Some("port"), None).await? {
+            let assignment: Assignment = stored(&entry)?;
+            let Some(port) = assignment.port else {
+                continue;
+            };
+            if port.pool.is_none() {
+                // A direct allocation always claims one port outside named pools.
+                if let Some(pool) = replacement
+                    && pool.covers(port.listen_address, port.protocol, port.public.start)
+                    && !current.is_some_and(|old| {
+                        old.covers(port.listen_address, port.protocol, port.public.start)
+                    })
+                {
+                    return Err(NetworkError::conflict(format!(
+                        "Port {} already has a direct allocation",
+                        port.public.start
+                    )));
+                }
+                continue;
+            }
+            if port.pool.as_deref() == name {
+                in_use = true;
+                if let Some(pool) = replacement {
+                    pool.check_assigned_range(port.public)?;
+                }
+            }
+        }
+
+        // A creation plan can pin a port before its proxy device exists.
+        for request in self.pending_port_requests(None).await? {
+            if request.pool.is_none() {
+                if let Some(pool) = replacement
+                    && request.protocol == Some(pool.protocol)
+                    && let Some(number) = request.public_port
+                    && pool.contains(number)
+                    && self.listen_address()? == pool.listen_address
+                {
+                    return Err(NetworkError::conflict(format!(
+                        "Port {number} is pending a direct allocation"
+                    )));
+                }
+                continue;
+            }
+            if request.pool.as_deref() == name {
+                in_use = true;
+                if let Some(pool) = replacement
+                    && let Some(public) = request.requested_range()?
+                {
+                    pool.check_assigned_range(public)?;
+                }
+            }
+        }
+
+        if let Some(current) = current
+            && in_use
+        {
+            let Some(pool) = replacement else {
                 return Err(NetworkError::conflict(
                     "Release the pool's port allocations first",
+                ));
+            };
+            if pool.network != current.network
+                || pool.listen_address != current.listen_address
+                || pool.protocol != current.protocol
+            {
+                return Err(NetworkError::conflict(
+                    "Keep the bridge, listen address and protocol while the pool has assignments",
                 ));
             }
         }
@@ -290,12 +423,12 @@ impl NetworkService {
                     "Target must be a static IP allocated to this instance's managed interface",
                 )
             })?;
-        let (_, available) = self.available_ports(&pool, Some(instance)).await?;
+        let available = self
+            .port_availability(&pool, Some(instance))
+            .await?
+            .available;
         let width = request.count - 1;
-        let start = if let Some(start) = request.public_port {
-            let end = start
-                .checked_add(width)
-                .ok_or_else(|| NetworkError::invalid("Public port range exceeds 65535"))?;
+        let start = if let Some(PortWindow { start, end }) = request.requested_range()? {
             if !available
                 .iter()
                 .any(|range| range.contains(start) && range.contains(end))
@@ -363,13 +496,18 @@ impl NetworkService {
 
     async fn port_pool_view(&self, pool: PortPool) -> Result<PortPoolView, NetworkError> {
         self.owned_bridge(&pool.network).await?;
-        let (assigned, available) = self.available_ports(&pool, None).await?;
+        let PortAvailability {
+            available,
+            assigned: assigned_ports,
+        } = self.port_availability(&pool, None).await?;
+        let assigned = assigned_ports.iter().map(|range| range.width()).sum();
         let available_count = available.iter().map(|range| range.width()).sum();
         Ok(PortPoolView {
             pool,
             available,
             available_count,
             assigned,
+            assigned_ports,
         })
     }
 
@@ -398,8 +536,16 @@ impl NetworkService {
     ) -> Result<(), NetworkError> {
         let mut requested = BTreeSet::new();
         let mut windows: Vec<PortPool> = Vec::new();
+        let mut pinned = BTreeSet::new();
         for port in &plan.ports {
-            if port.pool.is_some() {
+            if let Some(name) = &port.pool {
+                if let Some(range) = port.requested_range()? {
+                    for number in range.start..=range.end {
+                        if !pinned.insert((name.as_str(), number)) {
+                            return Err(NetworkError::conflict("Duplicate port in the same pool"));
+                        }
+                    }
+                }
                 continue;
             }
             let interface = plan
@@ -424,9 +570,21 @@ impl NetworkService {
                 windows.push(pool);
             }
         }
+        if !pinned.is_empty() {
+            for request in self.pending_port_requests(None).await? {
+                if let Some(name) = &request.pool
+                    && let Some(range) = request.requested_range()?
+                    && (range.start..=range.end).any(|n| pinned.contains(&(name.as_str(), n)))
+                {
+                    return Err(NetworkError::conflict(
+                        "A requested port is pending allocation",
+                    ));
+                }
+            }
+        }
         for pool in windows {
             self.owned_bridge(&pool.network).await?;
-            let (_, available) = self.available_ports(&pool, None).await?;
+            let available = self.port_availability(&pool, None).await?.available;
             if available.iter().map(|r| r.width()).sum::<usize>() != pool.ports.len() {
                 return Err(NetworkError::conflict(
                     "Requested public port is reserved or already in use",
@@ -436,14 +594,12 @@ impl NetworkService {
         Ok(())
     }
 
-    // The creation plan is durable before Incus receives the create request.
-    // Hold its sockets until the worker installs the individual device claims.
-    async fn pending_ports(
+    // A plan stays in the database after provisioning. Only active plans hold ports.
+    async fn pending_port_requests(
         &self,
-        pool: &PortPool,
         owner: Option<&str>,
-    ) -> Result<Vec<PortWindow>, NetworkError> {
-        let mut held = Vec::new();
+    ) -> Result<Vec<PortInput>, NetworkError> {
+        let mut requests = Vec::new();
         for entry in self.db.networking.entries(Some("plan"), None).await? {
             if entry.state != "pending" || entry.instance_id.as_deref() == owner {
                 continue;
@@ -452,48 +608,73 @@ impl NetworkService {
                 continue;
             };
             let plan: super::devices::Plan = stored(&entry)?;
-            if !plan
-                .configuration
-                .ports
-                .iter()
-                .any(|p| p.pool.is_none() && p.protocol == Some(pool.protocol))
-            {
+            if plan.configuration.ports.is_empty() {
                 continue;
             }
-            if !self.db.instances.get(id).await?.is_some_and(|i| {
+            if self.db.instances.get(id).await?.is_some_and(|i| {
                 matches!(
                     i.status,
                     vnode_db::repositories::instances::ProvisioningStatus::Pleccative
                 )
             }) {
-                continue;
-            }
-            if self.listen_address()? != pool.listen_address {
-                continue;
-            }
-            for p in plan.configuration.ports {
-                if p.pool.is_none()
-                    && p.protocol == Some(pool.protocol)
-                    && let Some(start) = p.public_port
-                {
-                    held.push(PortWindow { start, end: start });
-                }
+                requests.extend(plan.configuration.ports);
             }
         }
-        Ok(held)
+        Ok(requests)
     }
 
-    async fn available_ports(
+    async fn port_availability(
         &self,
         pool: &PortPool,
         owner: Option<&str>,
-    ) -> Result<(usize, Vec<PortWindow>), NetworkError> {
-        if !host_addresses()?.contains(&pool.listen_address) {
-            return Ok((0, Vec::new()));
-        }
+    ) -> Result<PortAvailability, NetworkError> {
         let keys: BTreeSet<_> = self.db.networking.claimed().await?.into_iter().collect();
+        let mut ports = PortAvailability::default();
+        // Losing the host address makes the pool unavailable, but does not free assignments.
+        let local = host_addresses()?.contains(&pool.listen_address);
+        let excluded = if local {
+            self.excluded_ports(pool, owner).await?
+        } else {
+            Vec::new()
+        };
+        for range in &pool.ports {
+            for number in range.start..=range.end {
+                if keys.contains(&port_claim(pool.listen_address, pool.protocol, number)) {
+                    PortWindow::append(&mut ports.assigned, number);
+                } else if local
+                    && !excluded.iter().any(|range| range.contains(number))
+                    && can_bind(pool.listen_address, pool.protocol, number)
+                {
+                    PortWindow::append(&mut ports.available, number);
+                }
+            }
+        }
+        Ok(ports)
+    }
+
+    async fn excluded_ports(
+        &self,
+        pool: &PortPool,
+        owner: Option<&str>,
+    ) -> Result<Vec<PortWindow>, NetworkError> {
         let mut excluded = pool.reserved.clone();
-        excluded.extend(self.pending_ports(pool, owner).await?);
+        let mut pending = Vec::new();
+        for request in self.pending_port_requests(owner).await? {
+            if let Some(name) = &request.pool {
+                if name == &pool.name
+                    && let Some(range) = request.requested_range()?
+                {
+                    excluded.push(range);
+                }
+            } else if request.protocol == Some(pool.protocol)
+                && let Some(range) = request.requested_range()?
+            {
+                pending.push(range);
+            }
+        }
+        if !pending.is_empty() && self.listen_address()? == pool.listen_address {
+            excluded.extend(pending);
+        }
         if pool.name.is_empty() {
             for entry in self.db.networking.entries(Some("port_pool"), None).await? {
                 let existing: PortPool = stored(&entry)?;
@@ -545,32 +726,7 @@ impl NetworkService {
                 }
             }
         }
-        let mut available: Vec<PortWindow> = Vec::new();
-        let mut assigned = 0;
-        for range in &pool.ports {
-            for port in range.start..=range.end {
-                if keys.contains(&port_claim(pool.listen_address, pool.protocol, port)) {
-                    assigned += 1;
-                    continue;
-                }
-                if excluded.iter().any(|range| range.contains(port))
-                    || !can_bind(pool.listen_address, pool.protocol, port)
-                {
-                    continue;
-                }
-                if let Some(last) = available.last_mut()
-                    && last.end.checked_add(1) == Some(port)
-                {
-                    last.end = port;
-                } else {
-                    available.push(PortWindow {
-                        start: port,
-                        end: port,
-                    });
-                }
-            }
-        }
-        Ok((assigned, available))
+        Ok(excluded)
     }
 }
 

@@ -23,6 +23,7 @@ pub fn routes(state: Arc<AppState>) -> Router {
             Router::new()
                 .nest("/instances", instance_routes())
                 .merge(files::routes())
+                .merge(backups::routes())
                 .merge(stats::routes())
                 .merge(networking::routes()),
         )
@@ -58,6 +59,7 @@ fn instance_routes() -> Router<Arc<AppState>> {
         .route("/{id}/details", get(instances::instance_details))
         .route("/{id}/start", post(instances::start_instance))
         .route("/{id}/stop", post(instances::stop_instance))
+        .route("/{id}/force-stop", post(instances::force_stop_instance))
         .route(
             "/{id}/exec",
             post(instances::execute_instance).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),

@@ -1,5 +1,6 @@
 // One request per process. All user-controlled paths are resolved inside the guest.
 mod archive;
+mod backup;
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, RenameFlags, ResolveFlags};
 use serde_json::json;
 use std::{
@@ -239,10 +240,14 @@ struct Progress {
     count: usize,
     max: u64,
     last: u64,
+    quiet: bool,
 }
 impl Progress {
+    fn item_limit(&self) -> usize {
+        if self.quiet { 100_000 } else { MAX_ITEMS }
+    }
     fn add(&mut self, n: u64) -> Result<()> {
-        if self.count >= MAX_ITEMS || n > self.max - self.bytes {
+        if self.count >= self.item_limit() || n > self.max - self.bytes {
             return Err(err(LIMIT));
         }
 
@@ -256,6 +261,9 @@ impl Progress {
         }
     }
     fn report(&mut self, done: bool) {
+        if self.quiet {
+            return;
+        }
         if done || self.count.is_multiple_of(32) || self.bytes - self.last >= 1024 * 1024 {
             println!("{} {}", self.count, self.bytes);
             self.last = self.bytes;
@@ -320,6 +328,9 @@ fn run(args: &[String]) -> Result<()> {
     if op == "list" && path == "." {
         return list(&root);
     }
+    if op == "backup" {
+        return backup::write(&root, &args[4], args[7].parse().map_err(|_| err(INVALID))?);
+    }
     let (parent, name) = split(&root, path)?;
     let dest = args[4].as_str();
     let overwrite = args[5] == "true";
@@ -338,8 +349,12 @@ fn run(args: &[String]) -> Result<()> {
         count: 0,
         max,
         last: 0,
+        quiet: false,
     };
     match op {
+        "restore" => stage(&parent, name, &temp, true, false, |out| {
+            backup::restore(out, &mut progress)
+        }),
         "list" => list(&directory(&parent, name)?),
         "download" | "text" => {
             let mut file = node(&parent, name)?;
@@ -477,6 +492,7 @@ mod tests {
             count: 0,
             max: 3,
             last: 0,
+            quiet: false,
         };
         p.add(2).unwrap();
         let n = io::copy(&mut p.reader(&b"ab"[..], 2), &mut io::sink()).unwrap();

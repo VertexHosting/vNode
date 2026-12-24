@@ -83,7 +83,7 @@ All paths below start with /v1. Create and attach endpoints return 201 only afte
 | GET, POST | /ip-pools | List or register IPv4/IPv6 ranges |
 | GET, PUT, DELETE | /ip-pools/{name} | Inspect capacity, update or remove an unused pool |
 | GET, POST | /port-pools | List or register TCP/UDP ranges |
-| GET, PUT, DELETE | /port-pools/{name} | Inspect available ranges, update or remove an unused pool |
+| GET, PUT, DELETE | /port-pools/{name} | Inspect or update ranges, or delete an unused pool |
 | GET | /networking/capacity | Current address and port availability |
 | POST | /networking/reconcile | Run a reconciliation pass immediately |
 | GET | /instances/{id}/networking | Desired allocations and actual Incus network devices |
@@ -118,6 +118,8 @@ Example POST /port-pools. Replace the documentation address with an actual local
     {"name": "shared-tcp", "network": "tenantbr0", "protocol": "tcp",
      "listen_address": "192.0.2.10", "ports": [{"start": 25000, "end": 25100}],
      "reserved": [{"start": 25035, "end": 25039}]}
+
+Use PUT /port-pools/{name} with the complete configuration to expand or narrow the ranges and change reservations. The response includes the assigned port count in `assigned` and the ranges in `assigned_ports`. Keep every assigned or pending requested port in the pool and outside reservations. An edit leaves existing forwards intact. Release all assignments before changing the bridge, listen address or protocol, or deleting a pool.
 
 When creating an instance, include this optional networking object alongside its normal image, instance type and provisioning fields. The panel chooses networks, pools, and any requested concrete addresses. An explicit address or port is optional. The same interface and port objects can be posted after creation.
 
